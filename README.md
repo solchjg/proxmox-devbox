@@ -32,13 +32,20 @@ The Kubuntu VM and its tools come from two existing repos:
 
 ```bash
 git clone https://github.com/solchjg/proxmox-devbox.git && cd proxmox-devbox
-bash scripts/diagnose-network.sh            # read-only; look for WARN lines
-bash scripts/host-network.sh                # review the file it would write
-bash scripts/host-network.sh --apply        # from the console or the LAN side
+bash scripts/diagnose-network.sh              # read-only; look for WARN lines
+bash scripts/host-network.sh --pfsense 500    # dry run: prints the files and the plan
+bash scripts/host-network.sh --pfsense 500 --apply
 ```
 
-`--apply` backs up the current file first. Run it from the console or a machine on
-the LAN port: it removes the host's address from the WAN bridge.
+The first `--apply` gives pfSense a LAN NIC on `vmbr1` and stops: assign it in
+pfSense (Interfaces > Assignments, LAN 10.100.0.1/24, DHCP server on), then run
+the same command again. The second run checks that 10.100.0.1 answers, backs up
+and rewrites `/etc/network/interfaces` and `/etc/resolv.conf`, and reloads the
+network. Run it from the console or a machine on the LAN port. It also lists VM
+NICs on bridges that no longer exist, with the `qm set` that fixes each.
+
+`vmbr0` gets no host address on purpose, so the Proxmox GUI can edit the network
+without breaking anything: the host reaches the internet through pfSense.
 
 ## Checks
 

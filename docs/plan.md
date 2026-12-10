@@ -14,7 +14,7 @@ Wi-Fi, Intel PTT firmware TPM 2.0.
 
 | Bridge | Port | Host address | Guests |
 | --- | --- | --- | --- |
-| `vmbr0` WAN | USB 3 2.5 GbE adapter (`nic1`) | none | pfSense WAN (DHCP) |
+| `vmbr0` WAN | USB adapter (`enx70886b8181f2`, or pinned as `nic1`) | none | pfSense WAN (DHCP) |
 | `vmbr1` LAN | onboard I219-V (`nic0`) | 10.100.0.2/24, gateway 10.100.0.1 | pfSense LAN 10.100.0.1, Kubuntu (DHCP) |
 | `vmbr2` (optional) | none | none | pfSense OPT1 10.100.10.1, isolated test boards |
 
@@ -30,7 +30,17 @@ Wi-Fi, Intel PTT firmware TPM 2.0.
 
 ## Known causes of the unreliable networking and DNS
 
-Found on the current `pve-dev` network page; `scripts/diagnose-network.sh` checks them.
+Confirmed on `pve-dev` on Dec 10, 2026; `scripts/diagnose-network.sh` checks them.
+
+1. pfSense (VM 500) has only a WAN NIC (`vmbr0`), no LAN NIC: nothing answers
+   10.100.0.1 on `vmbr1`, so the LAN has no gateway, DHCP or DNS, and the host
+   had to take a DHCP address on `vmbr0` to reach the internet.
+2. `vmbr0` set to DHCP on the host, and the host's DNS a home server (192.168.2.237):
+   the host bypasses pfSense and loses DNS away from home. The Proxmox GUI cannot
+   express DHCP, so any GUI edit turns it off again.
+3. Kubuntu-Dev (VM 300) on `vmbr2`, which no longer exists.
+
+Found earlier on the network page:
 
 1. Host addresses on `vmbr1` (10.100.0.1) and `vmbr2` (10.100.10.1), clashing with
    pfSense if it uses the same .1 addresses.
@@ -43,10 +53,11 @@ Found on the current `pve-dev` network page; `scripts/diagnose-network.sh` check
 ## Build steps
 
 1. Fix the network on the current install: back up pfSense 500's config, run
-   `scripts/host-network.sh --apply`, apply `docs/pfsense.md`, remove the extra VMs.
+   `scripts/host-network.sh --pfsense 500 --apply` (twice, see the README), apply
+   `docs/pfsense.md`, move or remove the VMs it flags.
 2. Add the WAN adapter; test at home and on a phone hotspot.
 3. Rebuild Kubuntu with `lubuntu-vm.sh` (Kubuntu flavor) and
    `Claude_Code_Lubuntu_Deployer.sh`; add ESP-IDF v6.0.2; pass a board through.
-4. Back up both VMs, reinstall the host as Debian 13 with LUKS plus Proxmox VE 9.3
+4. Later: back up both VMs, reinstall the host as Debian 13 with LUKS plus Proxmox VE 9.3
    (`dropbear-initramfs` unlock on the onboard port), restore.
-5. Optional: Tailscale on pfSense and at home; Proxmox Backup Server at home.
+5. Later: Tailscale on pfSense and at home; Proxmox Backup Server at home.
