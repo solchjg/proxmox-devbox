@@ -44,7 +44,23 @@ and rewrites `/etc/network/interfaces` and `/etc/resolv.conf`, and reloads the
 network. Run it from the console or a machine on the LAN port. It also lists VM
 NICs on bridges that no longer exist, with the `qm set` that fixes each.
 
-`vmbr0` gets no host address on purpose, so the Proxmox GUI can edit the network
+### Development mode: Proxmox on the WAN side
+
+While the box sits on the home LAN, keep the host reachable there:
+
+```bash
+bash scripts/host-network.sh --pfsense 500 \
+     --wan-ip 192.168.2.242/24 --wan-gateway 192.168.2.1 --dns 192.168.2.237 --apply
+```
+
+The host keeps 192.168.2.242 on `vmbr0` (a static address, which Proxmox GUI edits
+keep; `--wan-dhcp` works too, but a GUI network edit turns DHCP off again), routes
+and resolves on the home LAN, and still has 10.100.0.2 on `vmbr1`, without a
+gateway there. pfSense, Kubuntu and the LAN are unchanged. A DHCP reservation for
+the adapter's MAC on the home router keeps .242 free. Before travelling, rerun
+without the `--wan-*` options so the host disappears from the outside network.
+
+In travel mode `vmbr0` gets no host address on purpose, so the Proxmox GUI can edit the network
 without breaking anything: the host reaches the internet through pfSense.
 
 ## Checks
