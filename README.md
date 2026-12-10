@@ -28,10 +28,46 @@ The Kubuntu VM and its tools come from two existing repos:
 - [`solchjg/claude-code-install-scripts`](https://github.com/solchjg/claude-code-install-scripts)
   provisions it (`Claude_Code_Lubuntu_Deployer.sh` runs on Kubuntu 26.04 with one warning).
 
+## Get the repo onto the Proxmox host
+
+The repo is private, so the host needs a key to clone it. A read-only deploy key
+gives the host access to this repo and nothing else. As root on the host:
+
+```bash
+apt install -y git
+ssh-keygen -t ed25519 -N "" -C "pve-dev deploy key" -f ~/.ssh/proxmox-devbox
+cat ~/.ssh/proxmox-devbox.pub
+```
+
+On GitHub, open the repo's Settings > Deploy keys > Add deploy key, paste the
+public key, and leave "Allow write access" off. Then, on the host:
+
+```bash
+cat >> ~/.ssh/config <<'EOF'
+Host github-proxmox-devbox
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/proxmox-devbox
+    IdentitiesOnly yes
+EOF
+git clone github-proxmox-devbox:solchjg/proxmox-devbox.git ~/proxmox-devbox
+```
+
+The first clone asks you to confirm GitHub's host key. Its fingerprints are
+listed on GitHub's "GitHub's SSH key fingerprints" docs page. To update the
+host's copy later, run `git -C ~/proxmox-devbox pull`.
+
+If the host has no internet yet, copy the repo from a machine that has a clone
+and can reach the host, for example over the LAN port:
+
+```bash
+scp -r ~/proxmox-devbox root@10.100.0.2:   # or the host's current address
+```
+
 ## Quick start on the Proxmox host
 
 ```bash
-git clone https://github.com/solchjg/proxmox-devbox.git && cd proxmox-devbox
+cd ~/proxmox-devbox
 bash scripts/diagnose-network.sh              # read-only; look for WARN lines
 bash scripts/host-network.sh --pfsense 500    # dry run: prints the files and the plan
 bash scripts/host-network.sh --pfsense 500 --apply
