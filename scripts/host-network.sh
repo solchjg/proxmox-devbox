@@ -23,7 +23,7 @@ WITH_VMBR2=0
 APPLY=0
 FORCE=0
 PIN_NAME=""
-WAN_MODE="none"              # none (travel), static or dhcp (development)
+WAN_DHCP=0                   # with --wan-ip: development mode; neither: travel mode
 WAN_IP=""
 WAN_GW=""
 WAN_DNS=""
@@ -54,16 +54,24 @@ Usage: $0 [options]
 EOF
 }
 
+die() { echo "ERROR: $*" >&2; exit 2; }
+note() { echo ">> $*"; }
+warn() { echo "WARN: $*"; }
+
 while [ $# -gt 0 ]; do
+  case "$1" in
+    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--pfsense|--pin|--target)
+      [ $# -ge 2 ] || die "$1 needs a value (see --help)" ;;
+  esac
   case "$1" in
     --wan) WAN_PORT="$2"; shift 2 ;;
     --lan) LAN_PORT="$2"; shift 2 ;;
     --host-ip) HOST_IP="$2"; shift 2 ;;
     --gateway) GATEWAY="$2"; shift 2 ;;
-    --wan-ip) WAN_MODE="static"; WAN_IP="$2"; shift 2 ;;
+    --wan-ip) WAN_IP="$2"; shift 2 ;;
     --wan-gateway) WAN_GW="$2"; shift 2 ;;
     --dns) WAN_DNS="$2"; shift 2 ;;
-    --wan-dhcp) WAN_MODE="dhcp"; shift ;;
+    --wan-dhcp) WAN_DHCP=1; shift ;;
     --vmbr2) WITH_VMBR2=1; shift ;;
     --pfsense) PFSENSE_VMID="$2"; shift 2 ;;
     --pin) PIN_NAME="$2"; shift 2 ;;
@@ -75,20 +83,39 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-die() { echo "ERROR: $*" >&2; exit 2; }
-note() { echo ">> $*"; }
-warn() { echo "WARN: $*"; }
+# An IPv4 address, or with $2 = cidr an address with a /1-/32 prefix.
+is_ipv4() {
+  local ip="$1" re='^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$' i p
+  if [ "${2:-}" = cidr ]; then
+    [[ "$ip" == */* ]] || return 1
+    p="${ip#*/}"; ip="${ip%/*}"
+    if ! [[ "$p" =~ ^[0-9]{1,2}$ ]] || [ "$p" -lt 1 ] || [ "$p" -gt 32 ]; then return 1; fi
+  fi
+  [[ "$ip" =~ $re ]] || return 1
+  for i in 1 2 3 4; do [ "${BASH_REMATCH[$i]}" -le 255 ] || return 1; done
+}
 
 [ "$WAN_PORT" != "$LAN_PORT" ] || die "WAN and LAN must be different ports"
-[[ "$HOST_IP" == */* ]] || die "--host-ip needs a prefix, e.g. 10.100.0.2/24"
+is_ipv4 "$HOST_IP" cidr || die "--host-ip needs an address with a prefix, e.g. 10.100.0.2/24"
+is_ipv4 "$GATEWAY" || die "--gateway needs an IPv4 address"
 [ "${HOST_IP%/*}" != "$GATEWAY" ] || die "the host must not take the gateway's address ($GATEWAY)"
 [ -z "$PFSENSE_VMID" ] || [[ "$PFSENSE_VMID" =~ ^[0-9]+$ ]] || die "--pfsense needs a VM ID"
-if [ "$WAN_MODE" = static ]; then
-  [[ "$WAN_IP" == */* ]] || die "--wan-ip needs a prefix, e.g. 192.168.2.242/24"
+[ -z "$WAN_IP" ] || [ "$WAN_DHCP" = 0 ] || die "use --wan-ip or --wan-dhcp, not both"
+if [ -n "$WAN_IP" ]; then
+  WAN_MODE="static"
+  is_ipv4 "$WAN_IP" cidr || die "--wan-ip needs an address with a prefix, e.g. 192.168.2.242/24"
   [ -n "$WAN_GW" ] || die "--wan-ip needs --wan-gateway"
   [ -n "$WAN_DNS" ] || die "--wan-ip needs --dns"
+  [ "${WAN_IP%/*}" != "$WAN_GW" ] || die "the host must not take the WAN gateway's address ($WAN_GW)"
+elif [ "$WAN_DHCP" = 1 ]; then
+  WAN_MODE="dhcp"
+  [ -z "$WAN_GW" ] || die "--wan-gateway does not go with --wan-dhcp: DHCP sets the gateway"
+else
+  WAN_MODE="none"
+  [ -z "$WAN_GW$WAN_DNS" ] || die "--wan-gateway and --dns need --wan-ip or --wan-dhcp (development mode)"
 fi
-[ "$WAN_MODE" != dhcp ] || [ -z "$WAN_IP" ] || die "use --wan-ip or --wan-dhcp, not both"
+[ -z "$WAN_GW" ] || is_ipv4 "$WAN_GW" || die "--wan-gateway needs an IPv4 address"
+[ -z "$WAN_DNS" ] || is_ipv4 "$WAN_DNS" || die "--dns needs an IPv4 address"
 [ -z "$PIN_NAME" ] || [[ "$PIN_NAME" =~ ^[a-z][a-z0-9]{0,14}$ ]] || die "--pin needs a short interface name, e.g. nic1"
 
 render() {
