@@ -53,4 +53,16 @@ check "same WAN and LAN port is refused" '! run --wan nic0 >/dev/null 2>&1'
 check "address without prefix is refused" '! run --host-ip 10.100.0.2 >/dev/null 2>&1'
 check "bad VM ID is refused" '! run --pfsense abc >/dev/null 2>&1'
 
+dev="$(run --wan-ip 192.168.2.242/24 --wan-gateway 192.168.2.1 --dns 192.168.2.237)"
+dvmbr0="$(awk '/^iface vmbr0/,/^#VM WAN/' <<<"$dev")"
+dvmbr1="$(awk '/^iface vmbr1/,/^#VM LAN/' <<<"$dev")"
+check "dev static: vmbr0 has the WAN address and gateway" '[[ "$dvmbr0" == *"inet static"* && "$dvmbr0" == *"address 192.168.2.242/24"* && "$dvmbr0" == *"gateway 192.168.2.1"* ]]'
+check "dev static: vmbr1 has no gateway (one default route)" '[[ "$dvmbr1" == *"address 10.100.0.2/24"* && "$dvmbr1" != *gateway* ]]'
+check "dev static: DNS is the given server" '[[ "$dev" == *"nameserver 192.168.2.237"* && "$dev" != *"nameserver 10.100.0.1"* ]]'
+dhcp="$(run --wan-dhcp)"
+check "dev dhcp: vmbr0 is dhcp" '[[ "$(awk "/^iface vmbr0/,/^#VM WAN/" <<<"$dhcp")" == *"inet dhcp"* ]]'
+check "dev dhcp: resolv.conf left to DHCP" '[[ "$dhcp" != *nameserver* ]]'
+check "dev static without gateway is refused" '! run --wan-ip 192.168.2.242/24 --dns 192.168.2.237 >/dev/null 2>&1'
+check "dev static without DNS is refused" '! run --wan-ip 192.168.2.242/24 --wan-gateway 192.168.2.1 >/dev/null 2>&1'
+
 exit "$fail"
