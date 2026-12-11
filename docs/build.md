@@ -69,9 +69,15 @@ adapter. The host is back at 192.168.1.50.
 Options:
 
 - `--vmbr2` adds the isolated test bridge.
-- `--wan-dhcp` instead of the three `--wan-*`/`--dns` options takes a DHCP
-  address. A network edit in the Proxmox GUI turns DHCP off again, so a static
-  address is safer.
+- `--wan-dhcp` takes a DHCP address instead. It replaces `--wan-ip`,
+  `--wan-gateway` and `--dns`. Keep `--wan`:
+
+  ```bash
+  bash scripts/host-network.sh --wan enx001122334455 --wan-dhcp
+  ```
+
+  A network edit in the Proxmox GUI turns DHCP off again, so a static address
+  is safer.
 - `--pin nic1` gives the adapter a short pinned name. Reboot, then use
   `--wan nic1` from then on.
 
