@@ -70,6 +70,12 @@ cat > "$stubs/findmnt" <<'EOF'
 case "${*: -1}" in /tank/*) echo zfs ;; *) echo ext4 ;; esac
 EOF
 chmod +x "$stubs/findmnt"
+# A host with vmbr0 and vmbr1 but no vmbr2, as after host-network.sh without --vmbr2.
+cat > "$stubs/ip" <<'EOF2'
+#!/usr/bin/env bash
+case "$*" in *vmbr0*|*vmbr1*) exit 0 ;; *) exit 1 ;; esac
+EOF2
+chmod +x "$stubs/ip"
 check "local-lvm (the default) passes" '[[ "$(run)" != *WARN* ]]'
 check "ext4 directory storage with VM disks passes" '[[ "$(run --storage data)" != *WARN* ]]'
 check "local without VM disks is flagged" '[[ "$(run --storage local)" == *"storage local does not hold VM disks (content: iso,vztmpl,backup)"* ]]'
@@ -91,6 +97,9 @@ check "ISO on local-lvm is flagged with the fix" '[[ "$(run --iso "local-lvm:iso
 check "missing ISO file is flagged with what is there" '[[ "$(run --iso local:iso/other.iso)" == *"local:iso/other.iso not found. ISOs on local: local:iso/$iso"* ]]'
 check "ISO on an unknown storage is flagged" '[[ "$(run --iso "nope:iso/$iso")" == *"ISO storage nope is not in"* ]]'
 rm "$stubs/pvesm"
+check "existing vmbr0 and vmbr1 pass" '[[ "$(run)" != *"bridge"*"not found"* ]]'
+check "missing vmbr2 says to rerun host-network.sh with --vmbr2" '[[ "$(run --vmbr2)" == *"bridge vmbr2 not found. Add it: rerun scripts/host-network.sh with the options you used before plus --vmbr2 --apply"* ]]'
+rm "$stubs/ip"
 cfg="$stubs/no-storage.cfg"
 
 cat > "$stubs/qm" <<'EOF'
