@@ -10,4 +10,4 @@ jobs:
       - name: shellcheck
         run: shellcheck scripts/*.sh tests/*.sh
       - name: tests
-        run: bash tests/test-host-network.sh
+        run: for t in tests/test-*.sh; do bash "$t" || exit 1; done

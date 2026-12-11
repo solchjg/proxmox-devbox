@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
-# host-network.sh - set up the Proxmox host's network for the devbox layout:
+# host-network.sh - write the Proxmox host's network for the devbox layout:
 #   vmbr0 = WAN on the USB adapter, no host address (pfSense WAN only)
 #   vmbr1 = LAN on the onboard port, host 10.100.0.2, gateway and DNS = pfSense
 #   vmbr2 = optional isolated test LAN, no port, no host address
 #
 # Development mode (--wan-ip or --wan-dhcp) keeps a host address on vmbr0 so the
-# Proxmox UI and SSH stay reachable from the home LAN; vmbr1 then has no gateway
-# and the host routes and resolves on the WAN side. Use it only on a trusted
-# network: the host is exposed to whatever vmbr0 is plugged into.
+# Proxmox UI and SSH stay reachable from the network the WAN port is plugged
+# into; vmbr1 then has no gateway and the host routes and resolves on the WAN
+# side. Use it while building, and only on a trusted network: the host is
+# exposed to whatever vmbr0 is plugged into. Travel mode (no --wan-* options)
+# needs pfSense running and answering on vmbr1.
 #
 # Without --apply it prints what it would write and checks the current state;
-# nothing changes. With --apply, run as root. Without a development mode, run it
-# from the console or a machine on the LAN port: the host loses its WAN address.
+# nothing changes. With --apply, run as root from the Proxmox console: the
+# host's address may move to another port.
 set -euo pipefail
 
-WAN_PORT="enx70886b8181f2"   # USB adapter (by MAC-based name, stable on any USB port)
-LAN_PORT="nic0"              # onboard Intel I219-V
+WAN_PORT=""                  # USB adapter, e.g. enx001122334455 (see ip -br link)
+LAN_PORT="nic0"              # onboard port, as Proxmox VE 9 names it
 HOST_IP="10.100.0.2/24"
 GATEWAY="10.100.0.1"         # pfSense LAN
-PFSENSE_VMID=""
 WITH_VMBR2=0
 APPLY=0
 FORCE=0
@@ -32,23 +33,22 @@ RESOLV="/etc/resolv.conf"
 
 usage() {
   cat <<EOF
-Usage: $0 [options]
-  --wan PORT          WAN bridge port (default $WAN_PORT)
+Usage: $0 --wan PORT [options]
+  --wan PORT          WAN bridge port: the USB adapter (required; see ip -br link)
   --lan PORT          LAN bridge port (default $LAN_PORT)
   --host-ip CIDR      host address on vmbr1 (default $HOST_IP)
   --gateway IP        pfSense LAN address: host gateway and DNS (default $GATEWAY)
-  --wan-ip CIDR       development: host address on vmbr0 (e.g. 192.168.2.242/24);
+  --wan-ip CIDR       development: host address on vmbr0 (e.g. 192.168.1.50/24);
                       kept by Proxmox GUI edits. Needs --wan-gateway and --dns
   --wan-gateway IP    development: host gateway on the WAN side
-  --dns IP            development: host DNS server (e.g. the home DNS)
+  --dns IP            development: host DNS server (e.g. the home router)
   --wan-dhcp          development: host takes a DHCP address on vmbr0
                       (a Proxmox GUI network edit turns this off again)
   --vmbr2             add vmbr2, an isolated bridge with no host address
-  --pfsense VMID      give that VM a virtio NIC on vmbr1 if it has none
   --pin NAME          pin the WAN port to NAME (e.g. nic1) with
                       pve-network-interface-pinning; takes effect after a reboot
   --apply             make the changes (otherwise only print and check)
-  --force             apply even if the gateway does not answer on vmbr1
+  --force             apply travel mode even if pfSense does not answer on vmbr1
   --target FILE       interfaces file (default $TARGET)
   -h, --help          this help
 EOF
@@ -60,7 +60,7 @@ warn() { echo "WARN: $*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--pfsense|--pin|--target)
+    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--pin|--target)
       [ $# -ge 2 ] || die "$1 needs a value (see --help)" ;;
   esac
   case "$1" in
@@ -73,7 +73,6 @@ while [ $# -gt 0 ]; do
     --dns) WAN_DNS="$2"; shift 2 ;;
     --wan-dhcp) WAN_DHCP=1; shift ;;
     --vmbr2) WITH_VMBR2=1; shift ;;
-    --pfsense) PFSENSE_VMID="$2"; shift 2 ;;
     --pin) PIN_NAME="$2"; shift 2 ;;
     --apply) APPLY=1; shift ;;
     --force) FORCE=1; shift ;;
@@ -95,15 +94,15 @@ is_ipv4() {
   for i in 1 2 3 4; do [ "${BASH_REMATCH[$i]}" -le 255 ] || return 1; done
 }
 
+[ -n "$WAN_PORT" ] || die "--wan PORT is required: the USB adapter's name, from ip -br link (e.g. enx001122334455)"
 [ "$WAN_PORT" != "$LAN_PORT" ] || die "WAN and LAN must be different ports"
 is_ipv4 "$HOST_IP" cidr || die "--host-ip needs an address with a prefix, e.g. 10.100.0.2/24"
 is_ipv4 "$GATEWAY" || die "--gateway needs an IPv4 address"
 [ "${HOST_IP%/*}" != "$GATEWAY" ] || die "the host must not take the gateway's address ($GATEWAY)"
-[ -z "$PFSENSE_VMID" ] || [[ "$PFSENSE_VMID" =~ ^[0-9]+$ ]] || die "--pfsense needs a VM ID"
 [ -z "$WAN_IP" ] || [ "$WAN_DHCP" = 0 ] || die "use --wan-ip or --wan-dhcp, not both"
 if [ -n "$WAN_IP" ]; then
   WAN_MODE="static"
-  is_ipv4 "$WAN_IP" cidr || die "--wan-ip needs an address with a prefix, e.g. 192.168.2.242/24"
+  is_ipv4 "$WAN_IP" cidr || die "--wan-ip needs an address with a prefix, e.g. 192.168.1.50/24"
   [ -n "$WAN_GW" ] || die "--wan-ip needs --wan-gateway"
   [ -n "$WAN_DNS" ] || die "--wan-ip needs --dns"
   [ "${WAN_IP%/*}" != "$WAN_GW" ] || die "the host must not take the WAN gateway's address ($WAN_GW)"
@@ -206,26 +205,6 @@ check_vm_bridges() {
   done
 }
 
-# Give pfSense a LAN NIC on vmbr1 if it has none.
-ensure_pfsense_lan() {
-  [ -n "$PFSENSE_VMID" ] || return 0
-  command -v qm >/dev/null || { warn "qm not found; skipping the pfSense NIC"; return 0; }
-  local cfg n
-  cfg=$(qm config "$PFSENSE_VMID") || die "VM $PFSENSE_VMID not found"
-  if grep -qE '^net[0-9]+:.*bridge=vmbr1(,|$)' <<<"$cfg"; then
-    note "VM $PFSENSE_VMID already has a NIC on vmbr1"
-    return 0
-  fi
-  n=0
-  while grep -q "^net$n:" <<<"$cfg"; do n=$((n + 1)); done
-  if [ "$APPLY" = 1 ]; then
-    qm set "$PFSENSE_VMID" "--net$n" "virtio,bridge=vmbr1"
-    note "Added net$n (virtio, vmbr1) to VM $PFSENSE_VMID. In pfSense, assign the new vtnet as LAN $GATEWAY/${HOST_IP#*/} with its DHCP server on."
-  else
-    note "Would add net$n (virtio, vmbr1) to VM $PFSENSE_VMID"
-  fi
-}
-
 gateway_answers() {
   ping -c 2 -W 1 -I vmbr1 "$GATEWAY" >/dev/null 2>&1
 }
@@ -248,7 +227,6 @@ if [ "$APPLY" = 0 ]; then
   render_resolv
   echo
   check_vm_bridges
-  ensure_pfsense_lan
   pin_wan
   exit 0
 fi
@@ -258,12 +236,11 @@ for port in "$WAN_PORT" "$LAN_PORT"; do
   ip link show "$port" >/dev/null 2>&1 || die "port $port not found (ip link)"
 done
 
-ensure_pfsense_lan
 if [ "$WAN_MODE" = none ] && ! gateway_answers; then
   if [ "$FORCE" = 1 ]; then
     warn "$GATEWAY does not answer on vmbr1; applying anyway (--force)"
   else
-    die "$GATEWAY (pfSense LAN) does not answer on vmbr1. Give pfSense a LAN NIC (--pfsense VMID), assign it in pfSense, then rerun. The host's WAN address is left as it is."
+    die "$GATEWAY (pfSense LAN) does not answer on vmbr1, so travel mode would leave the host offline. Finish the pfSense step of docs/build.md first, or use development mode (--wan-ip or --wan-dhcp). Nothing was changed."
   fi
 fi
 

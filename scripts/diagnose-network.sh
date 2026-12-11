@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# diagnose-network.sh - read-only check of the Proxmox host for the causes of
-# unreliable networking and DNS described in docs/plan.md. Changes nothing.
-# Run as root on the Proxmox host and paste the output into the thread.
+# diagnose-network.sh - read-only check of the Proxmox host for the common
+# causes of unreliable networking and DNS listed in docs/build.md
+# (Troubleshooting). Changes nothing. Run as root on the Proxmox host.
 set -uo pipefail
 
 section() { printf '\n== %s\n' "$1"; }
@@ -25,7 +25,7 @@ for br in $(ip -br link show type bridge | awk '{print $1}'); do
   echo "$br: ${addr:-none}"
 done
 if ip -4 -br addr show dev vmbr0 2>/dev/null | grep -q '[0-9]'; then
-  warn "vmbr0 (WAN) has a host address: the host bypasses pfSense and is exposed on the outside network"
+  warn "vmbr0 (WAN) has a host address: expected in development mode; in travel mode the host bypasses pfSense and is exposed on the outside network"
 fi
 
 section "Guests: name, NICs, onboot, status"
