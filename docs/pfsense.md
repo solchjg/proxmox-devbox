@@ -16,8 +16,9 @@ the same bridges runs a second DHCP server and gateway.
    ```
 
    Add `--vmbr2` for the isolated test LAN, and `--vmid ID` for a specific
-   VM ID. The disk goes on the ext4 `local` storage, and the script refuses
-   ZFS-backed storage (see [`design.md`](design.md#storage)).
+   VM ID. The disk goes on `local-lvm`. The script refuses ZFS-backed storage
+   (see [`design.md`](design.md#storage)) and storage that doesn't hold VM
+   disks, such as `local`.
 3. Start the VM, open its **Console**, and install with the defaults. The
    current CE installer downloads pfSense while it installs, so the WAN needs
    internet. It has internet in development mode.
@@ -74,7 +75,7 @@ gets an address from pfSense, and the UI is at `https://10.100.0.1`.
 | Machine, BIOS | q35, SeaBIOS |
 | CPU | 1 vCPU, type `host` |
 | RAM | 2 GB |
-| Disk | 16 GB raw, VirtIO SCSI, on ext4 `local` storage |
+| Disk | 16 GB, VirtIO SCSI, on `local-lvm` (not ZFS) |
 | QEMU guest agent | enabled |
 | net0 | virtio on `vmbr0` (WAN) |
 | net1 | virtio on `vmbr1` (LAN) |
@@ -97,7 +98,7 @@ need: it only blocks inbound traffic.
 **System > Advanced > Miscellaneous:** tick *Use RAM Disks* and set the
 periodic RRD, DHCP leases and log backups to 1 hour. This keeps logs and
 graphs in memory and writes them out once an hour. It only reduces writes
-enough when the VM's disk is on ext4 storage, not ZFS.
+enough when the VM's disk is not on ZFS storage.
 
 ## DNS settings
 
