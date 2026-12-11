@@ -76,6 +76,21 @@ check "local without VM disks is flagged" '[[ "$(run --storage local)" == *"stor
 check "ZFS pool storage is flagged" '[[ "$(run --storage tank)" == *"storage tank is on ZFS"* ]]'
 check "directory storage on ZFS is flagged" '[[ "$(run --storage zdir)" == *"storage zdir is on ZFS"* ]]'
 check "unknown storage is flagged" '[[ "$(run --storage nope)" == *"storage nope is not in"* ]]'
+
+# ISO checks: local holds one uploaded installer.
+cat > "$stubs/pvesm" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "list local" ] || exit 1
+printf 'Volid                                   Format  Type  Size VMID\n'
+printf 'local:iso/netgate-installer-amd64.iso   iso     iso   1000\n'
+EOF
+chmod +x "$stubs/pvesm"
+iso=netgate-installer-amd64.iso
+check "ISO on local that exists passes" '[[ "$(run --iso "local:iso/$iso")" != *WARN* ]]'
+check "ISO on local-lvm is flagged with the fix" '[[ "$(run --iso "local-lvm:iso/$iso")" == *"storage local-lvm does not hold ISO images"*"--iso local:iso/$iso"* ]]'
+check "missing ISO file is flagged with what is there" '[[ "$(run --iso local:iso/other.iso)" == *"local:iso/other.iso not found. ISOs on local: local:iso/$iso"* ]]'
+check "ISO on an unknown storage is flagged" '[[ "$(run --iso "nope:iso/$iso")" == *"ISO storage nope is not in"* ]]'
+rm "$stubs/pvesm"
 cfg="$stubs/no-storage.cfg"
 
 cat > "$stubs/qm" <<'EOF'

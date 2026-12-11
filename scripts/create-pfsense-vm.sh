@@ -87,13 +87,34 @@ other_pfsense() {
   done
 }
 
-# A setting of $STORAGE in storage.cfg: type (dir, lvmthin, zfspool, ...), or a
-# key inside its block (path, content).
+# storage_get NAME KEY: a storage's setting in storage.cfg, KEY = type (dir,
+# lvmthin, zfspool, ...) or a key inside its block (path, content).
 storage_get() {
-  if [ "$1" = type ]; then
-    awk -v s="$STORAGE" '$1 ~ /:$/ && $2 == s {sub(/:$/, "", $1); print $1; exit}' "$STORAGE_CFG"
+  if [ "$2" = type ]; then
+    awk -v s="$1" '$1 ~ /:$/ && $2 == s {sub(/:$/, "", $1); print $1; exit}' "$STORAGE_CFG"
   else
-    awk -v s="$STORAGE" -v k="$1" '$1 ~ /:$/ {cur = ($2 == s)} cur && $1 == k {print $2; exit}' "$STORAGE_CFG"
+    awk -v s="$1" -v k="$2" '$1 ~ /:$/ {cur = ($2 == s)} cur && $1 == k {print $2; exit}' "$STORAGE_CFG"
+  fi
+}
+
+# The ISO's storage must hold ISOs (local does, local-lvm doesn't), and the
+# file must be there. Skipped off a Proxmox host.
+check_iso() {
+  [ -n "$ISO" ] && [ -r "$STORAGE_CFG" ] || return 0
+  local s="${ISO%%:*}" content found
+  if [ -z "$(storage_get "$s" type)" ]; then
+    warn "ISO storage $s is not in $STORAGE_CFG"; return 1
+  fi
+  content=$(storage_get "$s" content)
+  if [ -n "$content" ] && [[ ",$content," != *,iso,* ]]; then
+    warn "storage $s does not hold ISO images (content: $content). Uploaded ISOs are on local: --iso local:iso/${ISO#*:iso/}"
+    return 1
+  fi
+  command -v pvesm >/dev/null || return 0
+  found=$(pvesm list "$s" --content iso 2>/dev/null | awk 'NR > 1 {print $1}')
+  if ! grep -qxF "$ISO" <<<"$found"; then
+    warn "$ISO not found. ISOs on $s: ${found//$'\n'/ }"
+    return 1
   fi
 }
 
@@ -102,15 +123,15 @@ storage_get() {
 check_storage() {
   [ -r "$STORAGE_CFG" ] || return 0
   local type content
-  type=$(storage_get type)
+  type=$(storage_get "$STORAGE" type)
   if [ -z "$type" ]; then
     warn "storage $STORAGE is not in $STORAGE_CFG"; return 1
   fi
-  if [ "$type" = zfspool ] || { [ "$type" = dir ] && [ "$(findmnt -no FSTYPE -T "$(storage_get path)" 2>/dev/null)" = zfs ]; }; then
+  if [ "$type" = zfspool ] || { [ "$type" = dir ] && [ "$(findmnt -no FSTYPE -T "$(storage_get "$STORAGE" path)" 2>/dev/null)" = zfs ]; }; then
     warn "storage $STORAGE is on ZFS: pfSense's own ZFS on top of it writes to the disk constantly. Install Proxmox with ext4 and use its local-lvm storage."
     return 1
   fi
-  content=$(storage_get content)
+  content=$(storage_get "$STORAGE" content)
   if [ -n "$content" ] && [[ ",$content," != *,images,* ]]; then
     warn "storage $STORAGE does not hold VM disks (content: $content). Use local-lvm, or add Disk image to its content in Datacenter > Storage."
     return 1
@@ -120,6 +141,7 @@ check_storage() {
 if [ "$APPLY" = 0 ]; then
   printf '%q ' "${cmd[@]}"; echo
   check_storage || true
+  check_iso || true
   other_pfsense
   exit 0
 fi
@@ -131,6 +153,7 @@ for br in "${bridges[@]}"; do
   ip link show "$br" >/dev/null 2>&1 || die "bridge $br not found: run scripts/host-network.sh first"
 done
 check_storage || die "pick another storage with --storage"
+check_iso || die "fix --iso; nothing was created"
 other_pfsense
 "${cmd[@]}"
 note "Created VM $VMID ($NAME). Next: docs/pfsense.md, Install. Install the guest agent in pfSense before rebooting the host."
