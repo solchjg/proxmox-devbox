@@ -166,5 +166,5 @@ Common causes of unreliable networking and DNS:
 | Two DHCP servers, address conflicts | Two pfSense VMs running, or the host on a `.1` address | Keep one pfSense; rerun `host-network.sh` |
 | A VM has no network | Its NIC is on a bridge that doesn't exist | `host-network.sh` prints the `qm set` that fixes it |
 | GUI network edit broke the WAN | `vmbr0` was DHCP; the GUI can't keep DHCP | Development mode with `--wan-ip` |
-| Constant SSD writes, even with RAM disks | pfSense's ZFS on ZFS-backed Proxmox storage | Proxmox on ext4, pfSense's disk on `local` ([`design.md`](design.md#storage)) |
+| Constant SSD writes, even with RAM disks | pfSense's ZFS on ZFS-backed Proxmox storage | Proxmox on ext4, pfSense's disk on `local-lvm` ([`design.md`](design.md#storage)) |
 | Host reboot or shutdown hangs on pfSense | QEMU guest agent not installed in pfSense | [`pfsense.md`](pfsense.md), QEMU guest agent |

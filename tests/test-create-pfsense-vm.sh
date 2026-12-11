@@ -28,7 +28,7 @@ out="$(run)"
 check "uses the next free VM ID" '[[ "$out" == "qm create 101 "* ]]'
 check "WAN NIC on vmbr0, LAN NIC on vmbr1" '[[ "$out" == *"--net0 virtio\\,bridge=vmbr0"* && "$out" == *"--net1 virtio\\,bridge=vmbr1"* ]]'
 check "no vmbr2 NIC by default" '[[ "$out" != *vmbr2* ]]'
-check "1 core, 2 GB, 16 GB raw disk on local" '[[ "$out" == *"--cores 1 "* && "$out" == *"--memory 2048 "* && "$out" == *"--scsi0 local:16\\,format=raw "* ]]'
+check "1 core, 2 GB, 16 GB disk on local-lvm" '[[ "$out" == *"--cores 1 "* && "$out" == *"--memory 2048 "* && "$out" == *"--scsi0 local-lvm:16 "* ]]'
 check "QEMU guest agent on" '[[ "$out" == *"--agent enabled=1 "* ]]'
 check "starts first at boot" '[[ "$out" == *"--onboot 1 --startup order=1"* ]]'
 check "boots from disk without an ISO" '[[ "$out" == *"--boot order=scsi0"* && "$out" != *ide2* ]]'
@@ -38,14 +38,15 @@ out2="$(run --vmid 200 --iso local:iso/netgate-installer-amd64.iso --vmbr2 --sto
 check "--vmid is used" '[[ "$out2" == "qm create 200 "* ]]'
 check "--iso attaches the installer and boots it after the disk" '[[ "$out2" == *"--ide2 local:iso/netgate-installer-amd64.iso\\,media=cdrom"* && "$out2" == *"order=scsi0\\;ide2"* ]]'
 check "--vmbr2 adds OPT1 on vmbr2" '[[ "$out2" == *"--net2 virtio\\,bridge=vmbr2"* ]]'
-check "--storage is used" '[[ "$out2" == *"--scsi0 fast:16\\,format=raw "* ]]'
+check "--storage is used" '[[ "$out2" == *"--scsi0 fast:16 "* ]]'
 
-# Storage checks: an ext4 install's storages plus a ZFS pool and a directory on ZFS.
+# Storage checks: an ext4 install's storages (local has no VM disks), plus a
+# ZFS pool, a directory on ZFS and an ext4 directory that holds VM disks.
 cfg="$stubs/storage.cfg"
 cat > "$cfg" <<'EOF'
 dir: local
 	path /var/lib/vz
-	content iso,vztmpl,backup,images
+	content iso,vztmpl,backup
 
 lvmthin: local-lvm
 	thinpool data
@@ -59,16 +60,21 @@ zfspool: tank
 dir: zdir
 	path /tank/dir
 	content images
+
+dir: data
+	path /mnt/data
+	content images,iso
 EOF
 cat > "$stubs/findmnt" <<'EOF'
 #!/usr/bin/env bash
 case "${*: -1}" in /tank/*) echo zfs ;; *) echo ext4 ;; esac
 EOF
 chmod +x "$stubs/findmnt"
-check "ext4 directory storage passes" '[[ "$(run)" != *WARN* ]]'
+check "local-lvm (the default) passes" '[[ "$(run)" != *WARN* ]]'
+check "ext4 directory storage with VM disks passes" '[[ "$(run --storage data)" != *WARN* ]]'
+check "local without VM disks is flagged" '[[ "$(run --storage local)" == *"storage local does not hold VM disks (content: iso,vztmpl,backup)"* ]]'
 check "ZFS pool storage is flagged" '[[ "$(run --storage tank)" == *"storage tank is on ZFS"* ]]'
 check "directory storage on ZFS is flagged" '[[ "$(run --storage zdir)" == *"storage zdir is on ZFS"* ]]'
-check "LVM-thin storage gets a note" '[[ "$(run --storage local-lvm)" == *"storage local-lvm is lvmthin, not ext4"* ]]'
 check "unknown storage is flagged" '[[ "$(run --storage nope)" == *"storage nope is not in"* ]]'
 cfg="$stubs/no-storage.cfg"
 
