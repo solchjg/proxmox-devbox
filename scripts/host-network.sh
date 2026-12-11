@@ -23,6 +23,7 @@ GATEWAY="10.100.0.1"         # pfSense LAN
 WITH_VMBR2=0
 APPLY=0
 FORCE=0
+REBOOT=0
 PIN_NAME=""
 WAN_DHCP=0                   # with --wan-ip: development mode; neither: travel mode
 WAN_IP=""
@@ -49,6 +50,7 @@ Usage: $0 --wan PORT [options]
                       pve-network-interface-pinning; takes effect after a reboot
   --apply             make the changes (otherwise only print and check)
   --force             apply travel mode even if pfSense does not answer on vmbr1
+  --reboot            with --apply: reboot the host when done
   --target FILE       interfaces file (default $TARGET)
   -h, --help          this help
 EOF
@@ -76,6 +78,7 @@ while [ $# -gt 0 ]; do
     --pin) PIN_NAME="$2"; shift 2 ;;
     --apply) APPLY=1; shift ;;
     --force) FORCE=1; shift ;;
+    --reboot) REBOOT=1; shift ;;
     --target) TARGET="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -209,6 +212,30 @@ gateway_answers() {
   ping -c 2 -W 1 -I vmbr1 "$GATEWAY" >/dev/null 2>&1
 }
 
+# Wait up to $1 seconds for an IPv4 address on vmbr0.
+wan_address() {
+  local i addr
+  for ((i = 0; i < $1; i++)); do
+    addr=$(ip -4 -br addr show dev vmbr0 2>/dev/null | awk '{print $3}')
+    [ -z "$addr" ] || { echo "$addr"; return 0; }
+    sleep 1
+  done
+  return 1
+}
+
+# ifreload does not always start DHCP on a bridge that was static: restart
+# vmbr0 if no lease arrives, and say to reboot if that does not help either.
+ensure_dhcp() {
+  local addr
+  if addr=$(wan_address 20); then note "vmbr0 has $addr from DHCP"; return 0; fi
+  note "No DHCP address on vmbr0 yet; restarting vmbr0"
+  ifdown vmbr0 || true
+  ifup vmbr0 || true
+  if addr=$(wan_address 30); then note "vmbr0 has $addr from DHCP"; return 0; fi
+  warn "vmbr0 still has no DHCP address. Reboot to finish: reboot (or rerun with --reboot)"
+  return 1
+}
+
 pin_wan() {
   [ -n "$PIN_NAME" ] || return 0
   command -v pve-network-interface-pinning >/dev/null || { warn "pve-network-interface-pinning not found; not pinning"; return 0; }
@@ -228,6 +255,7 @@ if [ "$APPLY" = 0 ]; then
   echo
   check_vm_bridges
   pin_wan
+  [ "$REBOOT" = 0 ] || note "Would reboot after applying (--reboot)"
   exit 0
 fi
 
@@ -248,7 +276,11 @@ stamp=$(date +%Y%m%d-%H%M%S)
 cp -a "$TARGET" "$TARGET.$stamp.bak"
 render > "$TARGET"
 note "Wrote $TARGET (old file: $TARGET.$stamp.bak)"
-if command -v ifreload >/dev/null; then ifreload -a; note "Applied with ifreload -a"; fi
+reloaded=0
+if command -v ifreload >/dev/null && ifreload -a; then
+  reloaded=1
+  note "Applied with ifreload -a"
+fi
 resolv="$(render_resolv)"
 if [ -n "$resolv" ]; then
   cp -a "$RESOLV" "$RESOLV.$stamp.bak" 2>/dev/null || true
@@ -257,3 +289,11 @@ if [ -n "$resolv" ]; then
 fi
 check_vm_bridges
 pin_wan
+if [ "$REBOOT" = 1 ]; then
+  note "Rebooting (--reboot)"
+  reboot
+elif [ "$reloaded" = 0 ]; then
+  warn "ifreload -a did not run or failed. Reboot to finish: reboot"
+elif [ "$WAN_MODE" = dhcp ]; then
+  ensure_dhcp || true
+fi

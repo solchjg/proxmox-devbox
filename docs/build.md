@@ -61,10 +61,12 @@ bash scripts/host-network.sh --wan enx001122334455 \
      --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns 192.168.1.1
 ```
 
-Then run the same command with `--apply` **from the console** (a keyboard and
-screen on the host): the host's address moves from the onboard port to the
-USB adapter. Move the home network cable from the onboard port to the USB
-adapter. The host is back at 192.168.1.50.
+Then, **at the console** (a keyboard and screen on the host), move the home
+network cable from the onboard port to the USB adapter, and run the same
+command with `--apply`. The host's address moves to the USB adapter, and the
+host is back at 192.168.1.50. `--apply` reloads the network with
+`ifreload -a`. If that fails, it says so: reboot to finish, or add `--reboot`
+to reboot right after applying.
 
 Options:
 
@@ -76,8 +78,10 @@ Options:
   bash scripts/host-network.sh --wan enx001122334455 --wan-dhcp
   ```
 
-  A network edit in the Proxmox GUI turns DHCP off again, so a static address
-  is safer.
+  With `--apply`, the script waits for a lease on `vmbr0`. If none arrives, it
+  restarts `vmbr0` (`ifdown`/`ifup`), and if there is still none, it tells you
+  to reboot. A network edit in the Proxmox GUI turns DHCP off again, so a
+  static address is safer.
 - `--pin nic1` gives the adapter a short pinned name. Reboot, then use
   `--wan nic1` from then on.
 
