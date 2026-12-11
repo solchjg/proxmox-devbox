@@ -21,12 +21,15 @@ The examples use a home network of 192.168.1.0/24 with its router at
 ## 1. Install Proxmox VE
 
 1. Plug the **onboard** port into your home network and boot the installer.
-2. Management interface: the onboard port. Address 192.168.1.50/24, gateway
+2. Target disk, **Options**: filesystem **ext4** (the default), not ZFS.
+   pfSense uses ZFS itself, and ZFS on ZFS writes to the SSD constantly (see
+   [`design.md`](design.md#storage)).
+3. Management interface: the onboard port. Address 192.168.1.50/24, gateway
    and DNS 192.168.1.1. Write these down: step 3 uses them.
-3. If the installer offers to pin network interface names, accept. The scripts
+4. If the installer offers to pin network interface names, accept. The scripts
    expect the onboard port to be `nic0`; with another name, add `--lan NAME` to
    every `host-network.sh` command.
-4. After the reboot, open `https://192.168.1.50:8006`, set up the package
+5. After the reboot, open `https://192.168.1.50:8006`, set up the package
    repositories you use (the no-subscription repository if you have no
    subscription), and update: `apt update && apt full-upgrade`.
 
@@ -75,11 +78,13 @@ Options:
 ## 4. pfSense VM
 
 Follow [`pfsense.md`](pfsense.md). In short: upload the ISO, run
-`scripts/create-pfsense-vm.sh`, install pfSense, assign WAN and LAN, and apply
-the DNS settings. When you're done, this answers from the host:
+`scripts/create-pfsense-vm.sh`, install pfSense, assign WAN and LAN, install
+the QEMU guest agent, and apply the disk-write and DNS settings. When you're
+done, both of these answer from the host:
 
 ```bash
 ping -c 2 -I vmbr1 10.100.0.1
+qm agent VMID ping && echo agent ok
 ```
 
 ## 5. Kubuntu dev VM
@@ -151,3 +156,5 @@ Common causes of unreliable networking and DNS:
 | Two DHCP servers, address conflicts | Two pfSense VMs running, or the host on a `.1` address | Keep one pfSense; rerun `host-network.sh` |
 | A VM has no network | Its NIC is on a bridge that doesn't exist | `host-network.sh` prints the `qm set` that fixes it |
 | GUI network edit broke the WAN | `vmbr0` was DHCP; the GUI can't keep DHCP | Development mode with `--wan-ip` |
+| Constant SSD writes, even with RAM disks | pfSense's ZFS on ZFS-backed Proxmox storage | Proxmox on ext4, pfSense's disk on `local` ([`design.md`](design.md#storage)) |
+| Host reboot or shutdown hangs on pfSense | QEMU guest agent not installed in pfSense | [`pfsense.md`](pfsense.md), QEMU guest agent |

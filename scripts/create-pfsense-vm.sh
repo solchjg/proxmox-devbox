@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # create-pfsense-vm.sh - create the devbox's pfSense CE VM with the settings in
 # docs/pfsense.md: WAN NIC on vmbr0, LAN NIC on vmbr1 (and OPT1 on vmbr2 with
-# --vmbr2), starts first at boot. It only creates the VM; install pfSense from
-# the ISO in the VM's console.
+# --vmbr2), starts first at boot, QEMU guest agent on. Its disk goes on ext4
+# storage: pfSense's own ZFS on a ZFS-backed disk writes to it constantly. It
+# only creates the VM; install pfSense from the ISO in the VM's console.
 #
 # Without --apply it prints the qm command and checks; nothing changes.
 set -euo pipefail
 
 VMID=""
 NAME="pfsense"
-STORAGE="local-lvm"
+STORAGE="local"              # the installer's ext4 directory storage
+STORAGE_CFG="${STORAGE_CFG:-/etc/pve/storage.cfg}"
 DISK_GB=16
 MEMORY_MB=2048
 CORES=1
@@ -22,7 +24,7 @@ usage() {
 Usage: $0 [options]
   --vmid ID           VM ID (default: the next free ID)
   --name NAME         VM name (default $NAME)
-  --storage STORAGE   disk storage (default $STORAGE)
+  --storage STORAGE   disk storage, on ext4 and not ZFS (default $STORAGE)
   --iso VOLID         installer ISO, e.g. local:iso/netgate-installer-amd64.iso
                       (without it, attach the ISO later in the Proxmox GUI)
   --vmbr2             add a third NIC on vmbr2 (OPT1, isolated test LAN)
@@ -64,8 +66,8 @@ bridges=(vmbr0 vmbr1)
 
 cmd=(qm create "$VMID" --name "$NAME" --ostype other
      --machine q35 --bios seabios --cpu host --cores "$CORES" --memory "$MEMORY_MB"
-     --scsihw virtio-scsi-single --scsi0 "$STORAGE:$DISK_GB"
-     --onboot 1 --startup order=1)
+     --scsihw virtio-scsi-single --scsi0 "$STORAGE:$DISK_GB,format=raw"
+     --agent enabled=1 --onboot 1 --startup order=1)
 for i in "${!bridges[@]}"; do cmd+=("--net$i" "virtio,bridge=${bridges[$i]}"); done
 if [ -n "$ISO" ]; then
   cmd+=(--ide2 "$ISO,media=cdrom" --boot "order=scsi0;ide2")
@@ -84,8 +86,36 @@ other_pfsense() {
   done
 }
 
+# The storage's filesystem: zfs, ext4, ... ; empty off a Proxmox host.
+storage_fs() {
+  [ -r "$STORAGE_CFG" ] || return 0
+  local type path
+  type=$(awk -v s="$STORAGE" '$1 ~ /:$/ && $2 == s {sub(/:$/, "", $1); print $1; exit}' "$STORAGE_CFG")
+  case "$type" in
+    "") echo missing ;;
+    zfspool) echo zfs ;;
+    dir)
+      path=$(awk -v s="$STORAGE" '$1 ~ /:$/ {cur = ($2 == s)} cur && $1 == "path" {print $2; exit}' "$STORAGE_CFG")
+      findmnt -no FSTYPE -T "$path" 2>/dev/null || echo unknown ;;
+    *) echo "$type" ;;
+  esac
+}
+
+# pfSense's ZFS on a ZFS-backed disk writes constantly, even with RAM disks.
+check_storage() {
+  local fs
+  fs=$(storage_fs)
+  case "$fs" in
+    ""|ext4) return 0 ;;
+    missing) warn "storage $STORAGE is not in $STORAGE_CFG"; return 1 ;;
+    zfs) warn "storage $STORAGE is on ZFS: pfSense's own ZFS on top of it writes to the disk constantly. Use ext4 storage (install Proxmox with ext4; its 'local' storage)."; return 1 ;;
+    *) warn "storage $STORAGE is $fs, not ext4 as docs/pfsense.md assumes"; return 0 ;;
+  esac
+}
+
 if [ "$APPLY" = 0 ]; then
   printf '%q ' "${cmd[@]}"; echo
+  check_storage || true
   other_pfsense
   exit 0
 fi
@@ -96,6 +126,7 @@ command -v qm >/dev/null || die "qm not found: run this on the Proxmox host"
 for br in "${bridges[@]}"; do
   ip link show "$br" >/dev/null 2>&1 || die "bridge $br not found: run scripts/host-network.sh first"
 done
+check_storage || die "pick ext4 storage with --storage"
 other_pfsense
 "${cmd[@]}"
-note "Created VM $VMID ($NAME). Next: docs/pfsense.md, Install."
+note "Created VM $VMID ($NAME). Next: docs/pfsense.md, Install. Install the guest agent in pfSense before rebooting the host."

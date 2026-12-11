@@ -46,12 +46,20 @@ development mode it routes and resolves on the outside network instead, and
 pfSense owns `.1` on every bridge. The host never takes a `.1` address, so it
 never clashes with pfSense.
 
+## Storage
+
+Install Proxmox with **ext4**, not ZFS, and keep pfSense's disk on the ext4
+`local` storage as a raw file. pfSense installs on ZFS by default, and ZFS
+inside a VM on ZFS-backed Proxmox storage writes to the SSD constantly. That
+happens even with pfSense's logs on RAM disks and the RAM disks saved only
+once an hour. `create-pfsense-vm.sh` refuses ZFS-backed storage.
+
 ## Guests
 
 | Guest | vCPU | RAM | Disk | Start order |
 | --- | --- | --- | --- | --- |
 | Proxmox host | all | about 3 GB | 50 GB root | |
-| pfSense CE (one VM) | 1 | 2 GB | 16 GB | 1 |
+| pfSense CE (one VM) | 1 | 2 GB | 16 GB on ext4 `local` | 1 |
 | Kubuntu 26.04 dev VM | 4, type `host` | 16 GB | 200 GB | 2 |
 
 Keep exactly one pfSense VM on these bridges: a second one is a second DHCP

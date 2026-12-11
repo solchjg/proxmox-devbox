@@ -16,7 +16,8 @@ the same bridges runs a second DHCP server and gateway.
    ```
 
    Add `--vmbr2` for the isolated test LAN, and `--vmid ID` for a specific
-   VM ID. It prints the VM ID it used.
+   VM ID. The disk goes on the ext4 `local` storage, and the script refuses
+   ZFS-backed storage (see [`design.md`](design.md#storage)).
 3. Start the VM, open its **Console**, and install with the defaults. The
    current CE installer downloads pfSense while it installs, so the WAN needs
    internet. It has internet in development mode.
@@ -26,6 +27,31 @@ the same bridges runs a second DHCP server and gateway.
      you added `vmbr2`.
    - **2) Set interface IP address:** LAN 10.100.0.1/24, DHCP server on, range
      10.100.0.100 to 10.100.0.199.
+6. Install the QEMU guest agent (next section) before you reboot the host.
+
+## QEMU guest agent
+
+The VM has the guest agent enabled, so Proxmox shuts pfSense down through it.
+Without the agent running inside pfSense, a host reboot or shutdown hangs on
+this VM. From the pfSense console, choose **8) Shell** and run:
+
+```sh
+pkg install -y qemu-guest-agent
+cat >> /etc/rc.conf.local <<'EOF'
+qemu_guest_agent_enable="YES"
+qemu_guest_agent_flags="-d -v -l /var/log/qemu-ga.log"
+EOF
+cat > /usr/local/etc/rc.d/qemu-agent.sh <<'EOF'
+#!/bin/sh
+sleep 3
+service qemu-guest-agent start
+EOF
+chmod +x /usr/local/etc/rc.d/qemu-agent.sh
+service qemu-guest-agent start
+```
+
+Check it from the host with `qm agent VMID ping`. That command prints nothing
+when the agent answers. Run the check again after each pfSense upgrade.
 
 ## Reach the web UI
 
@@ -48,7 +74,8 @@ gets an address from pfSense, and the UI is at `https://10.100.0.1`.
 | Machine, BIOS | q35, SeaBIOS |
 | CPU | 1 vCPU, type `host` |
 | RAM | 2 GB |
-| Disk | 16 GB, VirtIO SCSI |
+| Disk | 16 GB raw, VirtIO SCSI, on ext4 `local` storage |
+| QEMU guest agent | enabled |
 | net0 | virtio on `vmbr0` (WAN) |
 | net1 | virtio on `vmbr1` (LAN) |
 | net2 (optional) | virtio on `vmbr2` (isolated test LAN) |
@@ -64,6 +91,13 @@ gets an address from pfSense, and the UI is at `https://10.100.0.1`.
 
 On a home network the WAN's *Block private networks* rule blocks nothing you
 need: it only blocks inbound traffic.
+
+## Fewer disk writes
+
+**System > Advanced > Miscellaneous:** tick *Use RAM Disks* and set the
+periodic RRD, DHCP leases and log backups to 1 hour. This keeps logs and
+graphs in memory and writes them out once an hour. It only reduces writes
+enough when the VM's disk is on ext4 storage, not ZFS.
 
 ## DNS settings
 
