@@ -138,8 +138,25 @@ check_storage() {
   fi
 }
 
+# The bridges the NICs go on must exist; vmbr2 only does if host-network.sh
+# ran with --vmbr2.
+check_bridges() {
+  local br ok=0
+  for br in "${bridges[@]}"; do
+    ip link show "$br" >/dev/null 2>&1 && continue
+    ok=1
+    if [ "$br" = vmbr2 ]; then
+      warn "bridge vmbr2 not found. Add it: rerun scripts/host-network.sh with the options you used before plus --vmbr2 --apply"
+    else
+      warn "bridge $br not found: run scripts/host-network.sh first"
+    fi
+  done
+  return "$ok"
+}
+
 if [ "$APPLY" = 0 ]; then
   printf '%q ' "${cmd[@]}"; echo
+  [ ! -r "$STORAGE_CFG" ] || check_bridges || true   # only on a Proxmox host
   check_storage || true
   check_iso || true
   other_pfsense
@@ -149,9 +166,7 @@ fi
 [ "$(id -u)" = 0 ] || die "--apply needs root"
 command -v qm >/dev/null || die "qm not found: run this on the Proxmox host"
 ! qm status "$VMID" >/dev/null 2>&1 || die "VM $VMID already exists; pick another --vmid"
-for br in "${bridges[@]}"; do
-  ip link show "$br" >/dev/null 2>&1 || die "bridge $br not found: run scripts/host-network.sh first"
-done
+check_bridges || die "missing bridge; nothing was created"
 check_storage || die "pick another storage with --storage"
 check_iso || die "fix --iso; nothing was created"
 other_pfsense
