@@ -34,7 +34,14 @@ the same bridges runs a second DHCP server and gateway.
 
 The VM has the guest agent enabled, so Proxmox shuts pfSense down through it.
 Without the agent running inside pfSense, a host reboot or shutdown hangs on
-this VM. From the pfSense console, choose **8) Shell** and run:
+this VM. From the pfSense console, choose **8) Shell**. That shell is tcsh,
+which doesn't handle the `<<'EOF'` blocks below, so start `sh` first:
+
+```sh
+sh
+```
+
+Then run:
 
 ```sh
 pkg install -y qemu-guest-agent
@@ -49,7 +56,12 @@ service qemu-guest-agent start
 EOF
 chmod +x /usr/local/etc/rc.d/qemu-agent.sh
 service qemu-guest-agent start
+exit
 ```
+
+If you pasted these into tcsh and every line got a `?` prompt, press Ctrl-C.
+tcsh was still waiting for the first block to end, so nothing was written.
+Then run `sh` and paste them again.
 
 Check it from the host with `qm agent VMID ping`. That command prints nothing
 when the agent answers. Run the check again after each pfSense upgrade.
