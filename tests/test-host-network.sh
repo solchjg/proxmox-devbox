@@ -76,5 +76,37 @@ check "bad DNS is refused" '! run --wan-ip 192.168.1.50/24 --wan-gateway 192.168
 check "WAN prefix out of range is refused" '! run --wan-ip 192.168.1.50/33 --wan-gateway 192.168.1.1 --dns 192.168.1.53 >/dev/null 2>&1'
 check "host on the WAN gateway address is refused" '! run --wan-ip 192.168.1.1/24 --wan-gateway 192.168.1.1 --dns 192.168.1.53 >/dev/null 2>&1'
 check "bad LAN gateway is refused" '! run --gateway pfsense >/dev/null 2>&1'
+check "dry run with --reboot only says it would reboot" '[[ "$(run --wan-dhcp --reboot)" == *"Would reboot after applying"* ]]'
+
+# --apply in DHCP mode, with stubs for root, ip, ifupdown2 and reboot. vmbr0 has
+# a lease once $state/lease exists; ifup creates it only if $state/ifup-leases does.
+astubs="$stubs/apply"
+state="$stubs/state"
+mkdir -p "$astubs" "$state"
+printf '#!/usr/bin/env bash\necho 0\n' > "$astubs/id"
+printf '#!/usr/bin/env bash\n[[ "$*" == *addr* ]] || exit 0\nif [ -e "%s/lease" ]; then echo "vmbr0 UP 192.168.1.77/24"; else echo "vmbr0 DOWN"; fi\n' "$state" > "$astubs/ip"
+printf '#!/usr/bin/env bash\necho "ifup $*" >> "%s/log"\n[ ! -e "%s/ifup-leases" ] || touch "%s/lease"\n' "$state" "$state" "$state" > "$astubs/ifup"
+for c in ifreload ifdown reboot; do printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/log"\n' "$c" "$state" > "$astubs/$c"; done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$astubs/sleep"
+chmod +x "$astubs"/*
+# apply [lease] [ifup-leases] [--reboot]
+apply() {
+  local extra=() f
+  rm -f "$state"/*; touch "$stubs/interfaces" "$state/log"
+  for f in "$@"; do
+    case "$f" in lease|ifup-leases) touch "$state/$f" ;; *) extra+=("$f") ;; esac
+  done
+  PATH="$astubs:$stubs:$PATH" bash "$script" --wan "$wan" --wan-dhcp --apply \
+    --target "$stubs/interfaces" "${extra[@]}" 2>&1 || true
+}
+a1="$(apply lease)"
+check "apply dhcp: lease right away, no restart" '[[ "$a1" == *"vmbr0 has 192.168.1.77/24 from DHCP"* && "$a1" != *restarting* ]]'
+check "apply dhcp: writes the interfaces file and reloads" '[[ "$(cat "$stubs/interfaces")" == *"iface vmbr0 inet dhcp"* && "$(cat "$state/log")" == *"ifreload -a"* ]]'
+a2="$(apply ifup-leases)"
+check "apply dhcp: no lease, restarts vmbr0, then gets one" '[[ "$a2" == *"restarting vmbr0"* && "$(cat "$state/log")" == *"ifdown vmbr0"*"ifup vmbr0"* && "$a2" == *"vmbr0 has 192.168.1.77/24 from DHCP"* ]]'
+a3="$(apply)"
+check "apply dhcp: still no lease, says to reboot" '[[ "$a3" == *"Reboot to finish"* && "$(cat "$state/log")" != *reboot* ]]'
+a4="$(apply --reboot)"
+check "apply with --reboot reboots and skips the wait" '[[ "$(cat "$state/log")" == *"ifreload -a"*"reboot "* && "$a4" == *"Rebooting (--reboot)"* && "$a4" != *restarting* ]]'
 
 exit "$fail"
