@@ -94,7 +94,7 @@ is_ipv4() {
   for i in 1 2 3 4; do [ "${BASH_REMATCH[$i]}" -le 255 ] || return 1; done
 }
 
-[ -n "$WAN_PORT" ] || die "--wan PORT is required: the USB adapter's name, from ip -br link (e.g. enx001122334455)"
+[ -n "$WAN_PORT" ] || die "--wan PORT is required in every mode, e.g. --wan enx001122334455 --wan-dhcp. PORT is the USB adapter's name from ip -br link$(ip -br link 2>/dev/null | awk '$1 ~ /^enx/ {printf "; found: %s", $1}')"
 [ "$WAN_PORT" != "$LAN_PORT" ] || die "WAN and LAN must be different ports"
 is_ipv4 "$HOST_IP" cidr || die "--host-ip needs an address with a prefix, e.g. 10.100.0.2/24"
 is_ipv4 "$GATEWAY" || die "--gateway needs an IPv4 address"

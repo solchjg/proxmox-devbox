@@ -50,7 +50,7 @@ check "dry run plans the pin" '[[ "$out4" == *"pin $wan as nic1"* || "$out4" == 
 check "host on the gateway address is refused" '! run --host-ip 10.100.0.1/24 >/dev/null 2>&1'
 check "same WAN and LAN port is refused" '! run --wan nic0 >/dev/null 2>&1'
 check "address without prefix is refused" '! run --host-ip 10.100.0.2 >/dev/null 2>&1'
-check "missing --wan is refused" '! PATH="$stubs:$PATH" bash "$script" >/dev/null 2>&1'
+check "missing --wan is refused with an example" '[[ "$(PATH="$stubs:$PATH" bash "$script" --wan-dhcp 2>&1)" == *"--wan PORT is required in every mode, e.g. --wan enx"* ]]'
 
 dev="$(run --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns 192.168.1.53)"
 dvmbr0="$(awk '/^iface vmbr0/,/^#VM WAN/' <<<"$dev")"
