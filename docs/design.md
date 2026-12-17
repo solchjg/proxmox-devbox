@@ -35,7 +35,7 @@ Wi-Fi, and an Intel PTT firmware TPM 2.0.
 | Bridge | Port | Host address | Guests |
 | --- | --- | --- | --- |
 | `vmbr0` WAN | USB adapter (`enx…`, or pinned as `nic1`) | none (travel) or one on the outside network (development) | pfSense WAN (DHCP) |
-| `vmbr1` LAN | onboard port (`nic0`) | 10.100.0.2/24, gateway 10.100.0.1 (travel) | pfSense LAN 10.100.0.1, dev VM (DHCP), anything on the onboard port |
+| `vmbr1` LAN | onboard port (e.g. `nic0` or `eno1`) | 10.100.0.2/24, gateway 10.100.0.1 (travel) | pfSense LAN 10.100.0.1, dev VM (DHCP), anything on the onboard port |
 | `vmbr2` (optional) | none | none | pfSense OPT1 10.100.10.1, isolated test boards |
 
 `scripts/host-network.sh` writes this layout. In travel mode the host has

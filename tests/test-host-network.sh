@@ -22,6 +22,28 @@ case "$1 ${2:-}" in
 esac
 EOF
 chmod +x "$stubs/qm"
+# Fake /sys/class/net trees: mk_net DIR NAME:KIND... (KIND onboard, usb, wifi or virtual).
+mk_net() {
+  local dir="$1" spec name kind; shift
+  mkdir -p "$dir/devices/pci0000:00" "$dir/devices/pci0000:00/usb2/2-1"
+  for spec in "$@"; do
+    name="${spec%%:*}"; kind="${spec#*:}"
+    mkdir -p "$dir/net/$name"
+    case "$kind" in
+      onboard) mkdir -p "$dir/devices/pci0000:00/$name"; ln -s "$dir/devices/pci0000:00/$name" "$dir/net/$name/device" ;;
+      usb)     mkdir -p "$dir/devices/pci0000:00/usb2/2-1/$name"; ln -s "$dir/devices/pci0000:00/usb2/2-1/$name" "$dir/net/$name/device" ;;
+      wifi)    mkdir -p "$dir/devices/pci0000:00/$name" "$dir/net/$name/wireless"; ln -s "$dir/devices/pci0000:00/$name" "$dir/net/$name/device" ;;
+    esac
+  done
+}
+# The default machine: onboard nic0, USB adapter enx001122334455.
+mk_net "$stubs/sys" lo:virtual nic0:onboard enx001122334455:usb vmbr0:virtual
+# pve-dev as found: onboard eno1, pinned USB adapters nic0 and nic1, Wi-Fi.
+mk_net "$stubs/pvedev" lo:virtual eno1:onboard nic0:usb nic1:usb wlp2s0:wifi vmbr0:virtual tap500i0:virtual
+# Two onboard ports.
+mk_net "$stubs/two" eno1:onboard eno2:onboard enx001122334455:usb
+export NET_SYS="$stubs/sys/net"
+
 wan="enx001122334455"
 run() { PATH="$stubs:$PATH" bash "$script" --wan "$wan" "$@"; }
 
@@ -50,6 +72,19 @@ check "dry run plans the pin" '[[ "$out4" == *"pin $wan as nic1"* || "$out4" == 
 check "host on the gateway address is refused" '! run --host-ip 10.100.0.1/24 >/dev/null 2>&1'
 check "same WAN and LAN port is refused" '! run --wan nic0 >/dev/null 2>&1'
 check "address without prefix is refused" '! run --host-ip 10.100.0.2 >/dev/null 2>&1'
+pd="$(NET_SYS="$stubs/pvedev/net" PATH="$stubs:$PATH" bash "$script" --wan nic1 --wan-dhcp 2>&1)"
+check "pve-dev: LAN goes on onboard eno1, not USB nic0" '[[ "$(awk "/^iface vmbr1/,/^#VM LAN/" <<<"$pd")" == *"bridge-ports eno1"* && "$pd" == *"LAN port: eno1"* ]]'
+check "pve-dev: no port warnings" '[[ "$pd" != *"WARN: port"* && "$pd" != *"is a USB adapter"* ]]'
+pdu="$(NET_SYS="$stubs/pvedev/net" PATH="$stubs:$PATH" bash "$script" --wan nic1 --lan nic0 --wan-dhcp 2>&1)"
+check "pve-dev: --lan on a USB adapter warns" '[[ "$pdu" == *"LAN port nic0 is a USB adapter"* ]]'
+pdo="$(NET_SYS="$stubs/pvedev/net" PATH="$stubs:$PATH" bash "$script" --wan eno1 --lan nic1 --wan-dhcp 2>&1)"
+check "pve-dev: WAN on the onboard port warns" '[[ "$pdo" == *"WAN port eno1 is an onboard port"* ]]'
+pdm="$(NET_SYS="$stubs/pvedev/net" PATH="$stubs:$PATH" bash "$script" --wan nic9 --wan-dhcp 2>&1)"
+check "unknown port warns with the list" '[[ "$pdm" == *"WARN: port nic9 not found"* && "$pdm" == *"eno1 onboard"* ]]'
+check "two onboard ports need --lan" '[[ "$(NET_SYS="$stubs/two/net" PATH="$stubs:$PATH" bash "$script" --wan enx001122334455 2>&1)" == *"more than one onboard port (eno1 eno2)"* ]]'
+check "two onboard ports: --lan picks one" '[[ "$(NET_SYS="$stubs/two/net" PATH="$stubs:$PATH" bash "$script" --wan enx001122334455 --lan eno2 2>&1)" == *"bridge-ports eno2"* ]]'
+check "no sysfs needs --lan" '[[ "$(NET_SYS="$stubs/none" PATH="$stubs:$PATH" bash "$script" --wan enx001122334455 2>&1)" == *"--lan PORT is needed here"* ]]'
+check "dhcp dry run says resolv.conf is left to DHCP" '[[ "$pd" == *"# unchanged: DHCP sets it"* ]]'
 check "missing --wan is refused with an example" '[[ "$(PATH="$stubs:$PATH" bash "$script" --wan-dhcp 2>&1)" == *"--wan PORT is required in every mode, e.g. --wan enx"* ]]'
 
 dev="$(run --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns 192.168.1.53)"

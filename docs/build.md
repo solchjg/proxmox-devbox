@@ -26,9 +26,11 @@ The examples use a home network of 192.168.1.0/24 with its router at
    [`design.md`](design.md#storage)).
 3. Management interface: the onboard port. Address 192.168.1.50/24, gateway
    and DNS 192.168.1.1. Write these down: step 3 uses them.
-4. If the installer offers to pin network interface names, accept. The scripts
-   expect the onboard port to be `nic0`; with another name, add `--lan NAME` to
-   every `host-network.sh` command.
+4. If the installer offers to pin network interface names, accept. The onboard
+   port may end up as `nic0`, `eno1` or similar, and USB adapters plugged in
+   at install time get pinned names too (`nic0`, `nic1`). `host-network.sh`
+   finds the onboard port by itself and says which one it chose; if the box
+   has more than one onboard port, it asks for `--lan NAME`.
 5. After the reboot, open `https://192.168.1.50:8006`, set up the package
    repositories you use (the no-subscription repository if you have no
    subscription), and update: `apt update && apt full-upgrade`.
@@ -48,7 +50,9 @@ Update it later with `git -C ~/proxmox-devbox pull`.
 ## 3. Host network in development mode
 
 Plug the USB adapter into the host, leave its cable out for now, and find its
-name (it starts with `enx`):
+name. It starts with `enx`, or is a pinned name such as `nic1` if the adapter
+was plugged in when Proxmox was installed; the adapter's MAC address is printed
+on its label or box:
 
 ```bash
 ip -br link
