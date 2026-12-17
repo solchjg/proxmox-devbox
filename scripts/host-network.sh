@@ -17,7 +17,7 @@
 set -euo pipefail
 
 WAN_PORT=""                  # USB adapter, e.g. enx001122334455 (see ip -br link)
-LAN_PORT="nic0"              # onboard port, as Proxmox VE 9 names it
+LAN_PORT=""                  # onboard port; found in $NET_SYS unless --lan is given
 HOST_IP="10.100.0.2/24"
 GATEWAY="10.100.0.1"         # pfSense LAN
 WITH_VMBR2=0
@@ -31,12 +31,14 @@ WAN_GW=""
 WAN_DNS=""
 TARGET="/etc/network/interfaces"
 RESOLV="/etc/resolv.conf"
+NET_SYS="${NET_SYS:-/sys/class/net}"   # tests point this at a fake tree
 
 usage() {
   cat <<EOF
 Usage: $0 --wan PORT [options]
   --wan PORT          WAN bridge port: the USB adapter (required; see ip -br link)
-  --lan PORT          LAN bridge port (default $LAN_PORT)
+  --lan PORT          LAN bridge port (default: the one wired port that is not
+                      USB; its name varies: nic0, eno1, enp0s31f6...)
   --host-ip CIDR      host address on vmbr1 (default $HOST_IP)
   --gateway IP        pfSense LAN address: host gateway and DNS (default $GATEWAY)
   --wan-ip CIDR       development: host address on vmbr0 (e.g. 192.168.1.50/24);
@@ -98,7 +100,37 @@ is_ipv4() {
 }
 
 [ -n "$WAN_PORT" ] || die "--wan PORT is required in every mode, e.g. --wan enx001122334455 --wan-dhcp. PORT is the USB adapter's name from ip -br link$(ip -br link 2>/dev/null | awk '$1 ~ /^enx/ {printf "; found: %s", $1}')"
+# Wired ports in $NET_SYS, one per line as "NAME usb" or "NAME onboard".
+# Virtual devices (bridges, taps, lo) have no device link; Wi-Fi is left out.
+wired_ports() {
+  local d name path
+  for d in "$NET_SYS"/*; do
+    [ -e "$d/device" ] && [ ! -e "$d/wireless" ] && [ ! -e "$d/phy80211" ] || continue
+    name="${d##*/}"
+    path="$(readlink -f "$d/device")"
+    case "$path" in */usb[0-9]*) echo "$name usb" ;; *) echo "$name onboard" ;; esac
+  done
+}
+port_kind() { wired_ports | awk -v p="$1" '$1 == p {print $2}'; }
+have_sysfs() { [ -n "$(wired_ports)" ]; }
+
+if [ -z "$LAN_PORT" ]; then
+  have_sysfs || die "--lan PORT is needed here: no wired ports found in $NET_SYS"
+  onboard="$(wired_ports | awk -v w="$WAN_PORT" '$2 == "onboard" && $1 != w {print $1}')"
+  case "$(wc -w <<<"$onboard")" in
+    1) LAN_PORT="$onboard"; note "LAN port: $LAN_PORT (the onboard port; set another with --lan)" ;;
+    0) die "no onboard port found for the LAN; give one with --lan PORT. Ports: $(wired_ports | tr '\n' ' ')" ;;
+    *) die "more than one onboard port ($(paste -sd" " <<<"$onboard")); choose the LAN one with --lan PORT" ;;
+  esac
+fi
 [ "$WAN_PORT" != "$LAN_PORT" ] || die "WAN and LAN must be different ports"
+if have_sysfs; then
+  for port in "$WAN_PORT" "$LAN_PORT"; do
+    [ -n "$(port_kind "$port")" ] || warn "port $port not found. Wired ports: $(wired_ports | tr '\n' ' ')"
+  done
+  [ "$(port_kind "$LAN_PORT")" != usb ] || warn "LAN port $LAN_PORT is a USB adapter; the LAN normally goes on the onboard port"
+  [ "$(port_kind "$WAN_PORT")" != onboard ] || warn "WAN port $WAN_PORT is an onboard port; the WAN normally goes on the USB adapter"
+fi
 is_ipv4 "$HOST_IP" cidr || die "--host-ip needs an address with a prefix, e.g. 10.100.0.2/24"
 is_ipv4 "$GATEWAY" || die "--gateway needs an IPv4 address"
 [ "${HOST_IP%/*}" != "$GATEWAY" ] || die "the host must not take the gateway's address ($GATEWAY)"
@@ -185,7 +217,7 @@ render_resolv() {
   case "$WAN_MODE" in
     none)   echo "nameserver $GATEWAY" ;;
     static) echo "nameserver $WAN_DNS" ;;
-    dhcp)   [ -z "$WAN_DNS" ] || echo "nameserver $WAN_DNS" ;;   # none given: DHCP sets it
+    dhcp)   [ -z "$WAN_DNS" ] || echo "nameserver $WAN_DNS" ;;   # none given: DHCP sets it (not written)
   esac
 }
 
@@ -251,7 +283,8 @@ if [ "$APPLY" = 0 ]; then
   render
   echo
   echo "# $RESOLV"
-  render_resolv
+  resolv="$(render_resolv)"
+  echo "${resolv:-# unchanged: DHCP sets it}"
   echo
   check_vm_bridges
   pin_wan
