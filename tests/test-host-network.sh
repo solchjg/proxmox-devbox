@@ -66,8 +66,7 @@ vmbr2="$(awk '/^iface vmbr2/,/^#Isolated/' <<<"$out2")"
 check "--vmbr2 adds an isolated bridge" '[[ "$vmbr2" == *"bridge-ports none"* && "$vmbr2" != *address* ]]'
 check "--vmbr2 stops flagging VM 300" '[[ "$out2" != *"VM 300"* ]]'
 
-out4="$(run --pin nic1)"
-check "dry run plans the pin" '[[ "$out4" == *"pin $wan as nic1"* || "$out4" == *"not pinning"* ]]'
+check "--pin points at pin-nics.sh" '[[ "$(run --pin nic1 2>&1 || true)" == *"moved to scripts/pin-nics.sh"* ]]'
 
 check "host on the gateway address is refused" '! run --host-ip 10.100.0.1/24 >/dev/null 2>&1'
 check "same WAN and LAN port is refused" '! run --wan nic0 >/dev/null 2>&1'
@@ -98,7 +97,11 @@ check "--vmbr2-ip without a prefix is refused" '! run --vmbr2-ip 10.100.10.2 >/d
 check "--vmbr2-port with a missing port warns" '[[ "$(NET_SYS="$stubs/pvedev/net" bash "$script" --wan nic1 --vmbr2-port nic7 2>&1)" == *"WARN: port nic7 not found"* ]]'
 check "--vmbr2-port needs a value" '[[ "$(run --vmbr2-port 2>&1)" == *"--vmbr2-port needs a value"* ]]'
 check "dhcp dry run says resolv.conf is left to DHCP" '[[ "$pd" == *"# unchanged: DHCP sets it"* ]]'
-check "missing --wan is refused with an example" '[[ "$(PATH="$stubs:$PATH" bash "$script" --wan-dhcp 2>&1)" == *"--wan PORT is required in every mode, e.g. --wan enx"* ]]'
+check "missing --wan without nic1 is refused with a hint" '[[ "$(PATH="$stubs:$PATH" bash "$script" --wan-dhcp 2>&1)" == *"no nic1 here, so give the WAN port"*"pin-nics.sh"* ]]'
+mk_net "$stubs/pinned" lo:virtual nic0:onboard nic1:usb nic2:usb vmbr0:virtual
+outp="$(NET_SYS="$stubs/pinned/net" PATH="$stubs:$PATH" bash "$script" --wan-dhcp --vmbr2-port nic2)"
+check "pinned box: WAN defaults to nic1" '[[ "$outp" == *"WAN port: nic1"* && "$(awk "/^iface vmbr0/,/^#VM WAN/" <<<"$outp")" == *"bridge-ports nic1"* ]]'
+check "pinned box: LAN is nic0, DMZ nic2" '[[ "$(awk "/^iface vmbr1/,/^#VM LAN/" <<<"$outp")" == *"bridge-ports nic0"* && "$(awk "/^iface vmbr2/,/^#DMZ$/" <<<"$outp")" == *"bridge-ports nic2"* ]]'
 
 dev="$(run --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns 192.168.1.53)"
 dvmbr0="$(awk '/^iface vmbr0/,/^#VM WAN/' <<<"$dev")"
@@ -118,7 +121,7 @@ check "--dns without a development mode is refused" '! run --dns 192.168.1.53 >/
 check "--wan-gateway without a development mode is refused" '! run --wan-gateway 192.168.1.1 >/dev/null 2>&1'
 check "--wan-gateway with --wan-dhcp is refused" '! run --wan-dhcp --wan-gateway 192.168.1.1 >/dev/null 2>&1'
 check "dev dhcp with --dns writes that DNS" '[[ "$(run --wan-dhcp --dns 192.168.1.53)" == *"nameserver 192.168.1.53"* ]]'
-check "missing value is a usage error" 'run --wan-ip >/dev/null 2>&1; [ $? = 2 ] && [[ "$(run --pin 2>&1)" == *"--pin needs a value"* ]]'
+check "missing value is a usage error" 'run --wan-ip >/dev/null 2>&1; [ $? = 2 ] && [[ "$(run --lan 2>&1)" == *"--lan needs a value"* ]]'
 check "bad WAN gateway is refused" '! run --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.300 --dns 192.168.1.53 >/dev/null 2>&1'
 check "bad DNS is refused" '! run --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns home >/dev/null 2>&1'
 check "WAN prefix out of range is refused" '! run --wan-ip 192.168.1.50/33 --wan-gateway 192.168.1.1 --dns 192.168.1.53 >/dev/null 2>&1'
