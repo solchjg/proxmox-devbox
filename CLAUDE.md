@@ -1,0 +1,4 @@
+- Run `shellcheck scripts/*.sh tests/*.sh` and `for t in tests/test-*.sh; do bash "$t"; done` to check changes.
+- Keep exactly one pfSense VM, since a second copy on the same bridges runs a second DHCP server and gateway.
+- Use `local-lvm` or other non-ZFS VM-disk storage for pfSense, never ZFS-backed storage or `local`.
+- Run `scripts/create-pfsense-vm.sh` without `--apply` first to preview the `qm` command.

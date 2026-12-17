@@ -84,6 +84,19 @@ check "unknown port warns with the list" '[[ "$pdm" == *"WARN: port nic9 not fou
 check "two onboard ports need --lan" '[[ "$(NET_SYS="$stubs/two/net" PATH="$stubs:$PATH" bash "$script" --wan enx001122334455 2>&1)" == *"more than one onboard port (eno1 eno2)"* ]]'
 check "two onboard ports: --lan picks one" '[[ "$(NET_SYS="$stubs/two/net" PATH="$stubs:$PATH" bash "$script" --wan enx001122334455 --lan eno2 2>&1)" == *"bridge-ports eno2"* ]]'
 check "no sysfs needs --lan" '[[ "$(NET_SYS="$stubs/none" PATH="$stubs:$PATH" bash "$script" --wan enx001122334455 2>&1)" == *"--lan PORT is needed here"* ]]'
+dmz="$(NET_SYS="$stubs/pvedev/net" PATH="$stubs:$PATH" bash "$script" --wan nic1 --wan-dhcp --vmbr2-port nic0 2>&1)"
+dvmbr2="$(awk '/^iface vmbr2/,/^#DMZ$/' <<<"$dmz")"
+check "--vmbr2-port: vmbr2 is a DMZ on nic0, no host address" '[[ "$dvmbr2" == *"inet manual"* && "$dvmbr2" == *"bridge-ports nic0"* && "$dvmbr2" != *address* && "$dmz" == *"#DMZ"* ]]'
+check "--vmbr2-port: the port gets a stanza" '[[ "$dmz" == *$'"'"'iface nic0 inet manual\n#DMZ NIC'"'"'* ]]'
+check "--vmbr2-port: LAN still on eno1, no warnings" '[[ "$(awk "/^iface vmbr1/,/^#VM LAN/" <<<"$dmz")" == *"bridge-ports eno1"* && "$dmz" != *WARN* ]]'
+dmzip="$(NET_SYS="$stubs/pvedev/net" PATH="$stubs:$PATH" bash "$script" --wan nic1 --wan-dhcp --vmbr2-port nic0 --vmbr2-ip 10.100.10.2/24 2>&1)"
+check "--vmbr2-ip: static address, no gateway" '[[ "$(awk "/^iface vmbr2/,/^#DMZ$/" <<<"$dmzip")" == *"inet static"*"address 10.100.10.2/24"* && "$(awk "/^iface vmbr2/,/^#DMZ$/" <<<"$dmzip")" != *gateway* ]]'
+check "--vmbr2-ip alone: isolated bridge with an address" '[[ "$(run --vmbr2-ip 10.100.10.2/24)" == *"address 10.100.10.2/24"*"bridge-ports none"*"#Isolated test LAN"* ]]'
+check "--vmbr2-port on the WAN port is refused" '! NET_SYS="$stubs/pvedev/net" bash "$script" --wan nic1 --vmbr2-port nic1 >/dev/null 2>&1'
+check "--vmbr2-port on the LAN port is refused" '! NET_SYS="$stubs/pvedev/net" bash "$script" --wan nic1 --vmbr2-port eno1 >/dev/null 2>&1'
+check "--vmbr2-ip without a prefix is refused" '! run --vmbr2-ip 10.100.10.2 >/dev/null 2>&1'
+check "--vmbr2-port with a missing port warns" '[[ "$(NET_SYS="$stubs/pvedev/net" bash "$script" --wan nic1 --vmbr2-port nic7 2>&1)" == *"WARN: port nic7 not found"* ]]'
+check "--vmbr2-port needs a value" '[[ "$(run --vmbr2-port 2>&1)" == *"--vmbr2-port needs a value"* ]]'
 check "dhcp dry run says resolv.conf is left to DHCP" '[[ "$pd" == *"# unchanged: DHCP sets it"* ]]'
 check "missing --wan is refused with an example" '[[ "$(PATH="$stubs:$PATH" bash "$script" --wan-dhcp 2>&1)" == *"--wan PORT is required in every mode, e.g. --wan enx"* ]]'
 

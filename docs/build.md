@@ -74,7 +74,11 @@ to reboot right after applying.
 
 Options:
 
-- `--vmbr2` adds the isolated test bridge.
+- `--vmbr2` adds the isolated test bridge, with no port.
+- `--vmbr2-port PORT` puts `vmbr2` on a third physical port instead, as a DMZ
+  for test boards or other devices, e.g. a spare USB adapter:
+  `--vmbr2-port nic0`. `--vmbr2-ip 10.100.10.2/24` also gives the host an
+  address there; leave it out so DMZ devices can't reach the host.
 - `--wan-dhcp` takes a DHCP address instead. It replaces `--wan-ip`,
   `--wan-gateway` and `--dns`. Keep `--wan`:
 

@@ -21,6 +21,8 @@ LAN_PORT=""                  # onboard port; found in $NET_SYS unless --lan is g
 HOST_IP="10.100.0.2/24"
 GATEWAY="10.100.0.1"         # pfSense LAN
 WITH_VMBR2=0
+VMBR2_PORT=""                # --vmbr2-port: vmbr2 on a physical port (a DMZ)
+VMBR2_IP=""                  # --vmbr2-ip: host address on vmbr2 (default none)
 APPLY=0
 FORCE=0
 REBOOT=0
@@ -48,6 +50,10 @@ Usage: $0 --wan PORT [options]
   --wan-dhcp          development: host takes a DHCP address on vmbr0
                       (a Proxmox GUI network edit turns this off again)
   --vmbr2             add vmbr2, an isolated bridge with no host address
+  --vmbr2-port PORT   put vmbr2 on a physical port instead (a DMZ, e.g. a spare
+                      USB adapter such as nic0); implies --vmbr2
+  --vmbr2-ip CIDR     give the host an address on vmbr2 (e.g. 10.100.10.2/24);
+                      leave it out to keep the host unreachable from vmbr2
   --pin NAME          pin the WAN port to NAME (e.g. nic1) with
                       pve-network-interface-pinning; takes effect after a reboot
   --apply             make the changes (otherwise only print and check)
@@ -64,7 +70,7 @@ warn() { echo "WARN: $*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--pin|--target)
+    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--pin|--target|--vmbr2-port|--vmbr2-ip)
       [ $# -ge 2 ] || die "$1 needs a value (see --help)" ;;
   esac
   case "$1" in
@@ -77,6 +83,8 @@ while [ $# -gt 0 ]; do
     --dns) WAN_DNS="$2"; shift 2 ;;
     --wan-dhcp) WAN_DHCP=1; shift ;;
     --vmbr2) WITH_VMBR2=1; shift ;;
+    --vmbr2-port) WITH_VMBR2=1; VMBR2_PORT="$2"; shift 2 ;;
+    --vmbr2-ip) WITH_VMBR2=1; VMBR2_IP="$2"; shift 2 ;;
     --pin) PIN_NAME="$2"; shift 2 ;;
     --apply) APPLY=1; shift ;;
     --force) FORCE=1; shift ;;
@@ -116,7 +124,7 @@ have_sysfs() { [ -n "$(wired_ports)" ]; }
 
 if [ -z "$LAN_PORT" ]; then
   have_sysfs || die "--lan PORT is needed here: no wired ports found in $NET_SYS"
-  onboard="$(wired_ports | awk -v w="$WAN_PORT" '$2 == "onboard" && $1 != w {print $1}')"
+  onboard="$(wired_ports | awk -v w="$WAN_PORT" -v d="$VMBR2_PORT" '$2 == "onboard" && $1 != w && $1 != d {print $1}')"
   case "$(wc -w <<<"$onboard")" in
     1) LAN_PORT="$onboard"; note "LAN port: $LAN_PORT (the onboard port; set another with --lan)" ;;
     0) die "no onboard port found for the LAN; give one with --lan PORT. Ports: $(wired_ports | tr '\n' ' ')" ;;
@@ -124,8 +132,16 @@ if [ -z "$LAN_PORT" ]; then
   esac
 fi
 [ "$WAN_PORT" != "$LAN_PORT" ] || die "WAN and LAN must be different ports"
+if [ -n "$VMBR2_PORT" ]; then
+  [ "$VMBR2_PORT" != "$WAN_PORT" ] && [ "$VMBR2_PORT" != "$LAN_PORT" ] \
+    || die "--vmbr2-port must be a third port, not the WAN ($WAN_PORT) or LAN ($LAN_PORT) one"
+fi
+if [ -n "$VMBR2_IP" ]; then
+  is_ipv4 "$VMBR2_IP" cidr || die "--vmbr2-ip needs an address with a prefix, e.g. 10.100.10.2/24"
+  [ "${VMBR2_IP%/*}" != "${HOST_IP%/*}" ] || die "--vmbr2-ip must differ from the host's LAN address"
+fi
 if have_sysfs; then
-  for port in "$WAN_PORT" "$LAN_PORT"; do
+  for port in "$WAN_PORT" "$LAN_PORT" ${VMBR2_PORT:+"$VMBR2_PORT"}; do
     [ -n "$(port_kind "$port")" ] || warn "port $port not found. Wired ports: $(wired_ports | tr '\n' ' ')"
   done
   [ "$(port_kind "$LAN_PORT")" != usb ] || warn "LAN port $LAN_PORT is a USB adapter; the LAN normally goes on the onboard port"
@@ -170,6 +186,9 @@ iface $LAN_PORT inet manual
 
 iface $WAN_PORT inet manual
 #USB NIC
+EOF
+  [ -z "$VMBR2_PORT" ] || printf '\niface %s inet manual\n#DMZ NIC\n' "$VMBR2_PORT"
+  cat <<EOF
 
 auto vmbr0
 EOF
@@ -197,15 +216,20 @@ EOF
 #VM LAN
 EOF
   if [ "$WITH_VMBR2" = 1 ]; then
+    echo
+    echo "auto vmbr2"
+    # No gateway here: the host's one default route stays on vmbr0 or vmbr1.
+    if [ -n "$VMBR2_IP" ]; then
+      printf 'iface vmbr2 inet static\n        address %s\n' "$VMBR2_IP"
+    else
+      echo "iface vmbr2 inet manual"
+    fi
     cat <<EOF
-
-auto vmbr2
-iface vmbr2 inet manual
-        bridge-ports none
+        bridge-ports ${VMBR2_PORT:-none}
         bridge-stp off
         bridge-fd 0
-#Isolated test LAN
 EOF
+    if [ -n "$VMBR2_PORT" ]; then echo "#DMZ"; else echo "#Isolated test LAN"; fi
   fi
   cat <<EOF
 
@@ -293,7 +317,7 @@ if [ "$APPLY" = 0 ]; then
 fi
 
 [ "$(id -u)" = 0 ] || die "--apply needs root"
-for port in "$WAN_PORT" "$LAN_PORT"; do
+for port in "$WAN_PORT" "$LAN_PORT" ${VMBR2_PORT:+"$VMBR2_PORT"}; do
   ip link show "$port" >/dev/null 2>&1 || die "port $port not found (ip link)"
 done
 

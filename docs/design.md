@@ -36,7 +36,7 @@ Wi-Fi, and an Intel PTT firmware TPM 2.0.
 | --- | --- | --- | --- |
 | `vmbr0` WAN | USB adapter (`enx…`, or pinned as `nic1`) | none (travel) or one on the outside network (development) | pfSense WAN (DHCP) |
 | `vmbr1` LAN | onboard port (e.g. `nic0` or `eno1`) | 10.100.0.2/24, gateway 10.100.0.1 (travel) | pfSense LAN 10.100.0.1, dev VM (DHCP), anything on the onboard port |
-| `vmbr2` (optional) | none | none | pfSense OPT1 10.100.10.1, isolated test boards |
+| `vmbr2` (optional) | none (isolated), or a third port as a DMZ (`--vmbr2-port`, e.g. a spare USB adapter) | none, unless `--vmbr2-ip` | pfSense OPT1 10.100.10.1, test boards or DMZ devices |
 
 `scripts/host-network.sh` writes this layout. In travel mode the host has
 exactly one default route, through pfSense, and uses pfSense for DNS. In

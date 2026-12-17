@@ -15,7 +15,7 @@ the same bridges runs a second DHCP server and gateway.
    bash scripts/create-pfsense-vm.sh --iso local:iso/FILE.iso --apply
    ```
 
-   Add `--vmbr2` for the isolated test LAN, and `--vmid ID` for a specific
+   Add `--vmbr2` for the isolated test LAN or DMZ on `vmbr2`, and `--vmid ID` for a specific
    VM ID. The disk goes on `local-lvm`. The script refuses ZFS-backed storage
    (see [`design.md`](design.md#storage)) and storage that doesn't hold VM
    disks, such as `local`.
@@ -91,7 +91,7 @@ gets an address from pfSense, and the UI is at `https://10.100.0.1`.
 | QEMU guest agent | enabled |
 | net0 | virtio on `vmbr0` (WAN) |
 | net1 | virtio on `vmbr1` (LAN) |
-| net2 (optional) | virtio on `vmbr2` (isolated test LAN) |
+| net2 (optional) | virtio on `vmbr2` (isolated test LAN or DMZ) |
 | Start | `onboot=1`, startup order 1; the dev VM order 2 |
 
 ## Interfaces
@@ -100,7 +100,7 @@ gets an address from pfSense, and the UI is at `https://10.100.0.1`.
 | --- | --- | --- |
 | WAN (vtnet0) | DHCP | Block private networks and bogons on; no inbound rules |
 | LAN (vtnet1) | 10.100.0.1/24 | DHCP server 10.100.0.100 to .199; the host is static at 10.100.0.2 |
-| OPT1 (vtnet2) | 10.100.10.1/24 | Only if `vmbr2` exists; block access to LAN |
+| OPT1 (vtnet2) | 10.100.10.1/24 | Only if `vmbr2` exists; block access to LAN (and to the host's `--vmbr2-ip`, if set) |
 
 On a home network the WAN's *Block private networks* rule blocks nothing you
 need: it only blocks inbound traffic.
