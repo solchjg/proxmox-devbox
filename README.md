@@ -52,8 +52,8 @@ it are the same in both modes.
 
 The dev VM comes from two companion repos:
 
-- [`lubuntu-proxmox-vm-install`](https://github.com/solchjg/lubuntu-proxmox-vm-install)
-  builds a Lubuntu or Kubuntu 26.04 VM from the Ubuntu cloud image.
+- [`ubuntu-proxmox-vm-install`](https://github.com/solchjg/ubuntu-proxmox-vm-install)
+  builds an Ubuntu, Lubuntu or Kubuntu 26.04 VM from the Ubuntu cloud image.
 - [`claude-code-install-scripts`](https://github.com/solchjg/claude-code-install-scripts)
   sets up Claude Code, Claude Desktop and the dev tools in it.
 
