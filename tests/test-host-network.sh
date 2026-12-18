@@ -102,6 +102,9 @@ mk_net "$stubs/pinned" lo:virtual nic0:onboard nic1:usb nic2:usb vmbr0:virtual
 outp="$(NET_SYS="$stubs/pinned/net" PATH="$stubs:$PATH" bash "$script" --wan-dhcp --vmbr2-port nic2)"
 check "pinned box: WAN defaults to nic1" '[[ "$outp" == *"WAN port: nic1"* && "$(awk "/^iface vmbr0/,/^#VM WAN/" <<<"$outp")" == *"bridge-ports nic1"* ]]'
 check "pinned box: LAN is nic0, DMZ nic2" '[[ "$(awk "/^iface vmbr1/,/^#VM LAN/" <<<"$outp")" == *"bridge-ports nic0"* && "$(awk "/^iface vmbr2/,/^#DMZ$/" <<<"$outp")" == *"bridge-ports nic2"* ]]'
+tgt="$stubs/ifaces"; echo "old" > "$tgt"; echo "pending" > "$tgt.new"
+check "interfaces.new pending: dry run warns" '[[ "$(run --target "$tgt")" == *"WARN: $tgt.new has changes waiting for a reboot"* ]]'
+check "interfaces.new pending: --apply refuses and changes nothing" 'e="$(run --target "$tgt" --apply 2>&1)"; [ $? = 2 ] && [[ "$e" == *"Reboot first"* ]] && [ "$(cat "$tgt")" = old ]'
 
 dev="$(run --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns 192.168.1.53)"
 dvmbr0="$(awk '/^iface vmbr0/,/^#VM WAN/' <<<"$dev")"

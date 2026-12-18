@@ -4,8 +4,11 @@
 #   nic1 = WAN, the USB adapter       (vmbr0)
 #   nic2 = DMZ, an optional second USB adapter (vmbr2, with --dmz)
 #
-# It uses Proxmox VE 9's pve-network-interface-pinning, which also renames the
-# ports in /etc/network/interfaces. New names take effect after a reboot.
+# It uses Proxmox VE 9's pve-network-interface-pinning, which writes a pin
+# file per port (/usr/local/lib/systemd/network/50-pmx-NAME.link) and the
+# renamed config to /etc/network/interfaces.new; Proxmox swaps that in at the
+# next boot. The tool won't re-pin a port that already has a pin (the installer
+# pins ports too), so this script sets that port's old pin file aside first.
 #
 # The tool refuses a name that a port still has, so a swap (pve-dev had nic0 on
 # a USB adapter and eno1 onboard) takes more than one round: pin, reboot, rerun
@@ -21,6 +24,8 @@ DMZ_PORT=""
 APPLY=0
 NET_SYS="${NET_SYS:-/sys/class/net}"   # tests point this at a fake tree
 PIN_TOOL="pve-network-interface-pinning"
+PIN_DIRS="${PIN_DIRS:-/usr/local/lib/systemd/network /etc/systemd/network}"   # tests override
+IFACES="${IFACES:-/etc/network/interfaces}"
 
 usage() {
   cat <<EOF
@@ -67,6 +72,28 @@ wired_ports() {
 port_kind() { wired_ports | awk -v p="$1" '$1 == p {print $2}'; }
 # Any device with this name, wired or not: the pinning tool refuses those names.
 name_taken() { [ -e "$NET_SYS/$1" ]; }
+mac_of() { tr 'A-F' 'a-f' < "$NET_SYS/$1/address" 2>/dev/null; }
+# Pin files as "FILE MAC NAME" lines.
+pins() {
+  local d f mac name
+  for d in $PIN_DIRS; do
+    for f in "$d"/*.link; do
+      [ -f "$f" ] || continue
+      mac="$(sed -n 's/^MACAddress=//p' "$f" | head -1 | tr 'A-F' 'a-f')"
+      name="$(sed -n 's/^Name=//p' "$f" | head -1)"
+      [ -n "$mac" ] && [ -n "$name" ] && echo "$f $mac $name"
+    done
+  done
+  return 0
+}
+# The live port with this MAC, if any.
+port_with_mac() {
+  local d
+  for d in "$NET_SYS"/*; do
+    [ -e "$d/device" ] && [ "$(tr 'A-F' 'a-f' < "$d/address" 2>/dev/null)" = "$1" ] && { echo "${d##*/}"; return 0; }
+  done
+  return 0
+}
 ports_list() { wired_ports | awk '{printf "%s%s (%s)", (NR > 1 ? ", " : ""), $1, $2}'; }
 
 [ -n "$(wired_ports)" ] || die "no wired ports found in $NET_SYS"
@@ -115,6 +142,21 @@ for t in "${targets[@]}"; do
   die "$t is taken by a port this script was not asked to name. Give it a role (--lan, --wan or --dmz $t) or pin it to another name first: $PIN_TOOL generate --interface $t --target-name nic3"
 done
 
+# A pin whose port has another name now is waiting for a reboot: an earlier
+# round (or another tool) is not finished.
+waiting=""
+while read -r f mac name; do
+  [ -n "$f" ] || continue
+  live="$(port_with_mac "$mac")"
+  [ -z "$live" ] || [ "$live" = "$name" ] || waiting+=" $live->$name"
+done < <(pins)
+[ ! -e "$IFACES.new" ] || waiting+=" $IFACES.new"
+if [ -n "$waiting" ]; then
+  msg="changes are waiting for a reboot:$waiting"
+  [ "$APPLY" = 1 ] || { echo "WARN: $msg. Reboot before --apply"; }
+  [ "$APPLY" = 0 ] || die "$msg. Reboot first, then rerun this command"
+fi
+
 # This round: every port whose name is free now. A name still held by another
 # port in the plan waits for the next round; if every rename waits (a swap),
 # move one port to a spare name to break the cycle.
@@ -138,14 +180,42 @@ fi
 
 if [ "${#round[@]}" = 0 ]; then
   spare=""
-  for n in 9 8 7 6 5 4 3; do name_taken "nic$n" || { spare="nic$n"; break; }; done
+  for n in 9 8 7 6 5 4 3; do name_taken "nic$n" || pins | awk -v n="nic$n" '$3 == n {f=1} END {exit !f}' || { spare="nic$n"; break; }; done
   [ -n "$spare" ] || die "no spare nicN name to break the swap with"
   round+=("${ports[0]} $spare"); next[0]="$spare"
   note "${ports[0]} and another port want each other's names; moving ${ports[0]} to $spare for one round"
 fi
 
+# Pin files to set aside for each pair: the port's own old pin (the tool
+# refuses to re-pin), and a pin for hardware that is gone which still holds
+# the target name (the tool refuses a name any pin has).
+aside_for() {
+  local p="$1" t="$2" pm f mac name live
+  pm="$(mac_of "$p")"
+  while read -r f mac name; do
+    [ -n "$f" ] || continue
+    if [ "$mac" = "$pm" ]; then
+      echo "$f"
+    elif [ "$name" = "$t" ]; then
+      live="$(port_with_mac "$mac")"
+      [ -z "$live" ] || die "$t is pinned to $live ($mac); this script was not asked to rename it"
+      echo "$f"
+    fi
+  done < <(pins)
+}
+
 for pair in "${round[@]}"; do
-  note "${pair% *} -> ${pair#* }"
+  p="${pair% *}" t="${pair#* }"
+  note "$p -> $t"
+  aside="$(aside_for "$p" "$t")" || exit 2
+  while read -r f; do
+    [ -n "$f" ] || continue
+    if [ "$(sed -n 's/^MACAddress=//p' "$f" | head -1 | tr 'A-F' 'a-f')" = "$(mac_of "$p")" ]; then
+      echo "   set aside $p's old pin: $f"
+    else
+      echo "   set aside a pin for hardware that is not present, which holds $t: $f"
+    fi
+  done <<<"$aside"
 done
 cmd="bash $0 --lan ${next[0]} --wan ${next[1]}${DMZ_PORT:+ --dmz ${next[2]:-}}"
 
@@ -160,10 +230,29 @@ fi
 
 [ "$(id -u)" = 0 ] || die "--apply needs root"
 command -v "$PIN_TOOL" >/dev/null || die "$PIN_TOOL not found: it comes with Proxmox VE 9"
+stamp="$(date +%Y%m%d-%H%M%S)"
+note "The tool asks to continue for each port: answer y"
 for pair in "${round[@]}"; do
-  "$PIN_TOOL" generate --interface "${pair% *}" --target-name "${pair#* }" \
-    || die "$PIN_TOOL failed for ${pair% *}; stopped there (pins made before it stay). Check /etc/network/interfaces before rebooting"
+  p="${pair% *}" t="${pair#* }"
+  moved=()
+  aside="$(aside_for "$p" "$t")" || exit 2
+  while read -r f; do
+    [ -n "$f" ] || continue
+    mv "$f" "$f.$stamp.bak"; moved+=("$f")   # systemd only reads *.link
+  done <<<"$aside"
+  if ! "$PIN_TOOL" generate --interface "$p" --target-name "$t"; then
+    for f in "${moved[@]}"; do mv "$f.$stamp.bak" "$f"; done
+    die "$PIN_TOOL failed for $p; its old pin is back in place. Pins made before it stay: check $IFACES.new before rebooting"
+  fi
 done
-note "Pinned. Check that /etc/network/interfaces uses the new names, then reboot:"
-grep -nE 'bridge-ports|^iface' /etc/network/interfaces 2>/dev/null || true
-note "After the reboot, run: $cmd"
+if command -v update-initramfs >/dev/null; then
+  note "Updating the initramfs so the new names apply from early boot (update-initramfs -u -k all)"
+  update-initramfs -u -k all >/dev/null
+fi
+if [ -e "$IFACES.new" ]; then
+  note "Changes waiting in $IFACES.new (applied at the next boot):"
+  diff -u "$IFACES" "$IFACES.new" || true
+else
+  note "WARN: no $IFACES.new was written; check $IFACES before rebooting"
+fi
+note "Check the bridge-ports lines above, then reboot. After the reboot, run: $cmd"

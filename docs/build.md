@@ -72,11 +72,15 @@ adapter by itself; with two adapters, say which is the DMZ with `--dmz`:
 bash scripts/pin-nics.sh --dmz enx66778899aabb
 ```
 
-It prints the `pve-network-interface-pinning` commands for this round. Run it
-again with `--apply`, check that `/etc/network/interfaces` now uses the new
-names, and `reboot`. Then run the command it printed. If a name was still in
-use (for example the installer named a USB adapter `nic0`), that run does the
-next round; repeat until it says every port has its name.
+It prints the `pve-network-interface-pinning` commands for this round, and
+any old pin files it will set aside: the tool won't re-pin a port that the
+installer already pinned, so the script moves that port's pin file to
+`*.link.<date>.bak` first. Run it again with `--apply` and answer `y` to the
+tool's question. It shows the renamed config waiting in
+`/etc/network/interfaces.new`, which Proxmox applies at the next boot: check
+the `bridge-ports` lines, then `reboot`. Then run the command it printed. If a
+name was still in use (for example the installer named a USB adapter `nic0`),
+that run does the next round; repeat until it says every port has its name.
 
 ### Development mode
 
@@ -195,7 +199,8 @@ Common causes of unreliable networking and DNS:
 | DNS replies dropped between VMs | Hardware checksum offload on in pfSense | [`pfsense.md`](pfsense.md), DNS settings |
 | Two DHCP servers, address conflicts | Two pfSense VMs running, or the host on a `.1` address | Keep one pfSense; rerun `host-network.sh` |
 | A VM has no network | Its NIC is on a bridge that doesn't exist | `host-network.sh` prints the `qm set` that fixes it |
-| `pin-nics.sh --apply` stops: the name already exists | A port or an old pin still has that name | Reboot and run the command `pin-nics.sh` printed; look for a stale pin with `grep -rl Name=nic0 /usr/local/lib/systemd/network /etc/systemd/network` |
+| `pin-nics.sh` or `host-network.sh` says changes are waiting for a reboot | A pin round, or a Proxmox GUI edit, left `/etc/network/interfaces.new` | Reboot, then rerun; or drop the GUI edit with **Revert** |
+| `pin-nics.sh --apply` stops: "already exists" | A pin the script didn't expect | `grep -r Name= /usr/local/lib/systemd/network /etc/systemd/network` shows every pin and its MAC |
 | GUI network edit broke the WAN | `vmbr0` was DHCP; the GUI can't keep DHCP | Development mode with `--wan-ip` |
 | Constant SSD writes, even with RAM disks | pfSense's ZFS on ZFS-backed Proxmox storage | Proxmox on ext4, pfSense's disk on `local-lvm` ([`design.md`](design.md#storage)) |
 | Host reboot or shutdown hangs on pfSense | QEMU guest agent not installed in pfSense | [`pfsense.md`](pfsense.md), QEMU guest agent |

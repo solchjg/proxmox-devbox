@@ -293,6 +293,13 @@ ensure_dhcp() {
   return 1
 }
 
+# Proxmox swaps $TARGET.new in at boot (pending GUI edits, or pin-nics.sh's
+# renames): writing $TARGET now would be overwritten, or lose those renames.
+if [ -e "$TARGET.new" ]; then
+  [ "$APPLY" = 1 ] && die "$TARGET.new has changes waiting for a reboot (pin-nics.sh or a Proxmox GUI edit). Reboot first, or drop them with rm $TARGET.new. Nothing was changed."
+  warn "$TARGET.new has changes waiting for a reboot; --apply will refuse until you reboot"
+fi
+
 if [ "$APPLY" = 0 ]; then
   render
   echo
