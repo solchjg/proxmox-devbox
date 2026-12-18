@@ -52,7 +52,7 @@ Usage: $0 [--wan PORT] [options]
   --vmbr2             add vmbr2, an isolated bridge with no host address
   --vmbr2-port PORT   put vmbr2 on a physical port instead (a DMZ, e.g. a spare
                       USB adapter: nic2 once pinned); implies --vmbr2
-  --vmbr2-ip CIDR     give the host an address on vmbr2 (e.g. 10.100.10.2/24);
+  --vmbr2-ip CIDR     give the host an address on vmbr2 (e.g. 10.100.100.2/24);
                       leave it out to keep the host unreachable from vmbr2
   --apply             make the changes (otherwise only print and check)
   --force             apply travel mode even if pfSense does not answer on vmbr1
@@ -139,7 +139,7 @@ if [ -n "$VMBR2_PORT" ]; then
     || die "--vmbr2-port must be a third port, not the WAN ($WAN_PORT) or LAN ($LAN_PORT) one"
 fi
 if [ -n "$VMBR2_IP" ]; then
-  is_ipv4 "$VMBR2_IP" cidr || die "--vmbr2-ip needs an address with a prefix, e.g. 10.100.10.2/24"
+  is_ipv4 "$VMBR2_IP" cidr || die "--vmbr2-ip needs an address with a prefix, e.g. 10.100.100.2/24"
   [ "${VMBR2_IP%/*}" != "${HOST_IP%/*}" ] || die "--vmbr2-ip must differ from the host's LAN address"
 fi
 if have_sysfs; then
