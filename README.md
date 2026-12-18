@@ -18,7 +18,7 @@ The [build guide](docs/build.md) goes from a bare mini PC to a working box:
 
 1. Install Proxmox VE on the onboard port.
 2. Clone this repo on the host.
-3. Run `host-network.sh` in development mode, and move the home network to the USB adapter.
+3. Name the ports (`pin-nics.sh`), run `host-network.sh` in development mode, and move the home network to the USB adapter.
 4. Create and set up pfSense (`create-pfsense-vm.sh`, then [`pfsense.md`](docs/pfsense.md)).
 5. Build the Kubuntu VM on `vmbr1` and set up its dev tools.
 6. Switch to travel mode.
@@ -43,10 +43,11 @@ it are the same in both modes.
 | [`docs/build.md`](docs/build.md) | Step-by-step build, and troubleshooting |
 | [`docs/design.md`](docs/design.md) | Goals, hardware, network layout and guest sizing |
 | [`docs/pfsense.md`](docs/pfsense.md) | Installing pfSense and the settings that keep DNS reliable |
+| [`scripts/pin-nics.sh`](scripts/pin-nics.sh) | Names the ports `nic0` (LAN), `nic1` (WAN) and `nic2` (DMZ), the same on every box (prints the commands unless `--apply`) |
 | [`scripts/host-network.sh`](scripts/host-network.sh) | Writes the host's `/etc/network/interfaces` (prints it unless `--apply`) |
 | [`scripts/create-pfsense-vm.sh`](scripts/create-pfsense-vm.sh) | Creates the pfSense VM with its WAN and LAN NICs (prints the command unless `--apply`) |
 | [`scripts/diagnose-network.sh`](scripts/diagnose-network.sh) | Read-only check of the host for common network and DNS faults |
-| [`tests/`](tests) | Checks of both scripts' output and options, without a Proxmox host |
+| [`tests/`](tests) | Checks of the scripts' output and options, without a Proxmox host |
 
 The dev VM comes from two companion repos:
 

@@ -17,6 +17,9 @@ The examples use a home network of 192.168.1.0/24 with its router at
 - A free address on your home network for the host, preferably reserved on
   your router
 - Optional: a laptop with an Ethernet port, for the LAN port in step 6
+- Optional: a second USB adapter for a DMZ, and a travel router in access
+  point mode for Wi-Fi on the LAN (see
+  [`design.md`](design.md#wi-fi-on-the-lan))
 
 ## 1. Install Proxmox VE
 
@@ -26,11 +29,9 @@ The examples use a home network of 192.168.1.0/24 with its router at
    [`design.md`](design.md#storage)).
 3. Management interface: the onboard port. Address 192.168.1.50/24, gateway
    and DNS 192.168.1.1. Write these down: step 3 uses them.
-4. If the installer offers to pin network interface names, accept. The onboard
-   port may end up as `nic0`, `eno1` or similar, and USB adapters plugged in
-   at install time get pinned names too (`nic0`, `nic1`). `host-network.sh`
-   finds the onboard port by itself and says which one it chose; if the box
-   has more than one onboard port, it asks for `--lan NAME`.
+4. If the installer offers to pin network interface names, accept. The names
+   it picks vary from box to box; step 3 renames the ports to the same names
+   on every box.
 5. After the reboot, open `https://192.168.1.50:8006`, set up the package
    repositories you use (the no-subscription repository if you have no
    subscription), and update: `apt update && apt full-upgrade`.
@@ -49,19 +50,63 @@ Update it later with `git -C ~/proxmox-devbox pull`.
 
 ## 3. Host network in development mode
 
-Plug the USB adapter into the host, leave its cable out for now, and find its
-name. It starts with `enx`, or is a pinned name such as `nic1` if the adapter
-was plugged in when Proxmox was installed; the adapter's MAC address is printed
-on its label or box:
+### Name the ports
+
+Every devbox uses the same port names:
+
+| Name | Port | Bridge |
+| --- | --- | --- |
+| `nic0` | onboard port, LAN | `vmbr1` |
+| `nic1` | USB adapter, WAN | `vmbr0` |
+| `nic2` | second USB adapter, DMZ (optional) | `vmbr2` |
+
+Plug the USB adapter(s) into the host, leave their cables out for now, and
+list the ports. A USB adapter's name starts with `enx` followed by its MAC
+address, which is printed on its label or box:
 
 ```bash
 ip -br link
 ```
 
-Do a dry run. It prints the new `/etc/network/interfaces` and changes nothing:
+Do a dry run of `pin-nics.sh`. It finds the onboard port and a single USB
+adapter by itself; with two adapters, say which is the DMZ with `--dmz`:
 
 ```bash
-bash scripts/host-network.sh --wan enx001122334455 \
+bash scripts/pin-nics.sh --dmz enx66778899aabb
+```
+
+It prints the `pve-network-interface-pinning` commands for this round, and
+the old pin files it will set aside (renamed to `*.link.<date>.bak`, which
+systemd ignores). Expect some of these:
+
+- **The port's own old pin.** The Proxmox installer pins ports, and so do
+  other tools: ProxMenux writes `/etc/systemd/network/10-proxmenux-NAME.link`,
+  which would win over the new pin because pin files are read in filename
+  order. The pinning tool also refuses to re-pin a port that has a pin.
+- **A pin that holds the new name but matches no wired port here.** Either
+  the hardware isn't plugged in (pins can come along with a moved disk or a
+  restored backup), or it's the Wi-Fi card: pins only rename wired ports, so a
+  pin with the Wi-Fi's MAC does nothing except block its name.
+
+Other pins are left alone. Run it again with `--apply` and answer `y` to the
+tool's question. It shows the renamed config waiting in
+`/etc/network/interfaces.new`, which Proxmox applies at the next boot: check
+the `bridge-ports` lines, then `reboot`. Then run the command it printed. If a
+name was still in use (for example the installer named a USB adapter `nic0`),
+that run does the next round; repeat until it says every port has its name.
+`ip -br link` then shows `nic0`, `nic1` and `nic2`.
+
+To undo a round before rebooting, rename the `.bak` files back, and delete
+`/etc/network/interfaces.new` and the new `50-pmx-*.link` files in
+`/usr/local/lib/systemd/network/`.
+
+### Development mode
+
+Do a dry run. It prints the new `/etc/network/interfaces` and changes nothing.
+It uses `nic1` for the WAN and `nic0` for the LAN:
+
+```bash
+bash scripts/host-network.sh \
      --wan-ip 192.168.1.50/24 --wan-gateway 192.168.1.1 --dns 192.168.1.1
 ```
 
@@ -75,23 +120,24 @@ to reboot right after applying.
 Options:
 
 - `--vmbr2` adds the isolated test bridge, with no port.
-- `--vmbr2-port PORT` puts `vmbr2` on a third physical port instead, as a DMZ
-  for test boards or other devices, e.g. a spare USB adapter:
-  `--vmbr2-port nic0`. `--vmbr2-ip 10.100.10.2/24` also gives the host an
-  address there; leave it out so DMZ devices can't reach the host.
+- `--vmbr2-port nic2` puts `vmbr2` on the second USB adapter instead, as a
+  DMZ for test boards or other devices. `--vmbr2-ip 10.100.10.2/24` also gives the host an
+  address there; leave it out so DMZ devices can't reach the host. The DMZ
+  can use any unused subnet: keep pfSense's OPT1 and `--vmbr2-ip` in the same
+  one.
 - `--wan-dhcp` takes a DHCP address instead. It replaces `--wan-ip`,
-  `--wan-gateway` and `--dns`. Keep `--wan`:
+  `--wan-gateway` and `--dns`:
 
   ```bash
-  bash scripts/host-network.sh --wan enx001122334455 --wan-dhcp
+  bash scripts/host-network.sh --wan-dhcp
   ```
 
   With `--apply`, the script waits for a lease on `vmbr0`. If none arrives, it
   restarts `vmbr0` (`ifdown`/`ifup`), and if there is still none, it tells you
   to reboot. A network edit in the Proxmox GUI turns DHCP off again, so a
   static address is safer.
-- `--pin nic1` gives the adapter a short pinned name. Reboot, then use
-  `--wan nic1` from then on.
+- `--wan PORT` and `--lan PORT` choose other ports, if you skipped
+  `pin-nics.sh`.
 
 ## 4. pfSense VM
 
@@ -145,7 +191,7 @@ Rerun `host-network.sh` without the development options, from the console or
 from a laptop on the onboard (LAN) port:
 
 ```bash
-bash scripts/host-network.sh --wan enx001122334455 --apply
+bash scripts/host-network.sh --apply
 ```
 
 The script first checks that pfSense answers on `vmbr1`, and changes nothing
@@ -173,6 +219,8 @@ Common causes of unreliable networking and DNS:
 | DNS replies dropped between VMs | Hardware checksum offload on in pfSense | [`pfsense.md`](pfsense.md), DNS settings |
 | Two DHCP servers, address conflicts | Two pfSense VMs running, or the host on a `.1` address | Keep one pfSense; rerun `host-network.sh` |
 | A VM has no network | Its NIC is on a bridge that doesn't exist | `host-network.sh` prints the `qm set` that fixes it |
+| `pin-nics.sh` or `host-network.sh` says changes are waiting for a reboot | A pin round, or a Proxmox GUI edit, left `/etc/network/interfaces.new` | Reboot, then rerun; or drop the GUI edit with **Revert** |
+| `pin-nics.sh --apply` stops: "already exists" | A pin the script didn't expect | `grep -r Name= /usr/local/lib/systemd/network /etc/systemd/network` shows every pin and its MAC |
 | GUI network edit broke the WAN | `vmbr0` was DHCP; the GUI can't keep DHCP | Development mode with `--wan-ip` |
 | Constant SSD writes, even with RAM disks | pfSense's ZFS on ZFS-backed Proxmox storage | Proxmox on ext4, pfSense's disk on `local-lvm` ([`design.md`](design.md#storage)) |
 | Host reboot or shutdown hangs on pfSense | QEMU guest agent not installed in pfSense | [`pfsense.md`](pfsense.md), QEMU guest agent |

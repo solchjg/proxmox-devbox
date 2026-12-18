@@ -24,6 +24,9 @@ Any mini PC that runs Proxmox VE 9 works if it has:
 - 16 GB RAM at least; 24 GB or more leaves room for a second guest
 - a 256 GB SSD at least
 
+Optional: a second USB adapter for the DMZ (`vmbr2`), and a travel router in
+access point mode for Wi-Fi on the LAN (see [Wi-Fi on the LAN](#wi-fi-on-the-lan)).
+
 ### Reference build
 
 An Intel NUC7i7BNH: Core i7-7567U (2 cores, 4 threads), 24 GB RAM (32 GB max),
@@ -34,17 +37,33 @@ Wi-Fi, and an Intel PTT firmware TPM 2.0.
 
 | Bridge | Port | Host address | Guests |
 | --- | --- | --- | --- |
-| `vmbr0` WAN | USB adapter (`enx…`, or pinned as `nic1`) | none (travel) or one on the outside network (development) | pfSense WAN (DHCP) |
-| `vmbr1` LAN | onboard port (e.g. `nic0` or `eno1`) | 10.100.0.2/24, gateway 10.100.0.1 (travel) | pfSense LAN 10.100.0.1, dev VM (DHCP), anything on the onboard port |
-| `vmbr2` (optional) | none (isolated), or a third port as a DMZ (`--vmbr2-port`, e.g. a spare USB adapter) | none, unless `--vmbr2-ip` | pfSense OPT1 10.100.10.1, test boards or DMZ devices |
+| `vmbr0` WAN | `nic1`: the USB adapter | none (travel) or one on the outside network (development) | pfSense WAN (DHCP) |
+| `vmbr1` LAN | `nic0`: the onboard port | 10.100.0.2/24, gateway 10.100.0.1 (travel) | pfSense LAN 10.100.0.1, dev VM (DHCP), anything on the onboard port |
+| `vmbr2` (optional) | none (isolated), or `nic2`, a second USB adapter, as a DMZ (`--vmbr2-port nic2`) | none, unless `--vmbr2-ip` | pfSense OPT1 10.100.10.1, test boards or DMZ devices |
 
-`scripts/host-network.sh` writes this layout. In travel mode the host has
+`scripts/pin-nics.sh` gives the ports these names, the same on every box, so
+commands, configs and notes carry over from one box to another.
+`scripts/host-network.sh` writes the layout. In travel mode the host has
 exactly one default route, through pfSense, and uses pfSense for DNS. In
 development mode it routes and resolves on the outside network instead, and
 `vmbr1` has no gateway. Either way there is only one default route.
 
 pfSense owns `.1` on every bridge. The host never takes a `.1` address, so it
 never clashes with pfSense.
+
+### Wi-Fi on the LAN
+
+For laptops and phones, plug a small travel router set to **access point**
+mode into the onboard port (`nic0`, `vmbr1`). In that mode it bridges its
+Wi-Fi to the cable and runs no DHCP server of its own, so Wi-Fi clients get
+10.100.0.x addresses from pfSense and sit on the same LAN as the dev VMs. On
+GL.iNet routers the uplink in access point mode is the WAN port. Tested with
+a GL.iNet GL-SFT1200 in development mode.
+
+The router's own admin page also gets its address from pfSense; give it a
+static mapping in pfSense's DHCP server so it's easy to find. In travel mode
+this Wi-Fi is also how you reach the Proxmox UI at `https://10.100.0.2:8006`
+without a cable.
 
 ## Storage
 

@@ -16,7 +16,7 @@
 # host's address may move to another port.
 set -euo pipefail
 
-WAN_PORT=""                  # USB adapter, e.g. enx001122334455 (see ip -br link)
+WAN_PORT=""                  # USB adapter; default nic1 (scripts/pin-nics.sh names it)
 LAN_PORT=""                  # onboard port; found in $NET_SYS unless --lan is given
 HOST_IP="10.100.0.2/24"
 GATEWAY="10.100.0.1"         # pfSense LAN
@@ -26,7 +26,6 @@ VMBR2_IP=""                  # --vmbr2-ip: host address on vmbr2 (default none)
 APPLY=0
 FORCE=0
 REBOOT=0
-PIN_NAME=""
 WAN_DHCP=0                   # with --wan-ip: development mode; neither: travel mode
 WAN_IP=""
 WAN_GW=""
@@ -37,10 +36,11 @@ NET_SYS="${NET_SYS:-/sys/class/net}"   # tests point this at a fake tree
 
 usage() {
   cat <<EOF
-Usage: $0 --wan PORT [options]
-  --wan PORT          WAN bridge port: the USB adapter (required; see ip -br link)
+Usage: $0 [--wan PORT] [options]
+  --wan PORT          WAN bridge port: the USB adapter (default nic1, the name
+                      scripts/pin-nics.sh gives it; otherwise see ip -br link)
   --lan PORT          LAN bridge port (default: the one wired port that is not
-                      USB; its name varies: nic0, eno1, enp0s31f6...)
+                      USB: nic0 once pinned, otherwise eno1, enp0s31f6...)
   --host-ip CIDR      host address on vmbr1 (default $HOST_IP)
   --gateway IP        pfSense LAN address: host gateway and DNS (default $GATEWAY)
   --wan-ip CIDR       development: host address on vmbr0 (e.g. 192.168.1.50/24);
@@ -51,11 +51,9 @@ Usage: $0 --wan PORT [options]
                       (a Proxmox GUI network edit turns this off again)
   --vmbr2             add vmbr2, an isolated bridge with no host address
   --vmbr2-port PORT   put vmbr2 on a physical port instead (a DMZ, e.g. a spare
-                      USB adapter such as nic0); implies --vmbr2
+                      USB adapter: nic2 once pinned); implies --vmbr2
   --vmbr2-ip CIDR     give the host an address on vmbr2 (e.g. 10.100.10.2/24);
                       leave it out to keep the host unreachable from vmbr2
-  --pin NAME          pin the WAN port to NAME (e.g. nic1) with
-                      pve-network-interface-pinning; takes effect after a reboot
   --apply             make the changes (otherwise only print and check)
   --force             apply travel mode even if pfSense does not answer on vmbr1
   --reboot            with --apply: reboot the host when done
@@ -70,7 +68,7 @@ warn() { echo "WARN: $*"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--pin|--target|--vmbr2-port|--vmbr2-ip)
+    --wan|--lan|--host-ip|--gateway|--wan-ip|--wan-gateway|--dns|--target|--vmbr2-port|--vmbr2-ip)
       [ $# -ge 2 ] || die "$1 needs a value (see --help)" ;;
   esac
   case "$1" in
@@ -85,7 +83,7 @@ while [ $# -gt 0 ]; do
     --vmbr2) WITH_VMBR2=1; shift ;;
     --vmbr2-port) WITH_VMBR2=1; VMBR2_PORT="$2"; shift 2 ;;
     --vmbr2-ip) WITH_VMBR2=1; VMBR2_IP="$2"; shift 2 ;;
-    --pin) PIN_NAME="$2"; shift 2 ;;
+    --pin) die "--pin moved to scripts/pin-nics.sh, which names the LAN, WAN and DMZ ports nic0, nic1 and nic2" ;;
     --apply) APPLY=1; shift ;;
     --force) FORCE=1; shift ;;
     --reboot) REBOOT=1; shift ;;
@@ -107,7 +105,11 @@ is_ipv4() {
   for i in 1 2 3 4; do [ "${BASH_REMATCH[$i]}" -le 255 ] || return 1; done
 }
 
-[ -n "$WAN_PORT" ] || die "--wan PORT is required in every mode, e.g. --wan enx001122334455 --wan-dhcp. PORT is the USB adapter's name from ip -br link$(ip -br link 2>/dev/null | awk '$1 ~ /^enx/ {printf "; found: %s", $1}')"
+if [ -z "$WAN_PORT" ]; then
+  [ -e "$NET_SYS/nic1" ] || die "no nic1 here, so give the WAN port: --wan PORT, the USB adapter's name from ip -br link$(ip -br link 2>/dev/null | awk '$1 ~ /^enx/ {printf "; found: %s", $1}'). Or name the ports first with scripts/pin-nics.sh"
+  WAN_PORT=nic1
+  note "WAN port: nic1 (set another with --wan)"
+fi
 # Wired ports in $NET_SYS, one per line as "NAME usb" or "NAME onboard".
 # Virtual devices (bridges, taps, lo) have no device link; Wi-Fi is left out.
 wired_ports() {
@@ -166,7 +168,6 @@ else
 fi
 [ -z "$WAN_GW" ] || is_ipv4 "$WAN_GW" || die "--wan-gateway needs an IPv4 address"
 [ -z "$WAN_DNS" ] || is_ipv4 "$WAN_DNS" || die "--dns needs an IPv4 address"
-[ -z "$PIN_NAME" ] || [[ "$PIN_NAME" =~ ^[a-z][a-z0-9]{0,14}$ ]] || die "--pin needs a short interface name, e.g. nic1"
 
 render() {
   cat <<EOF
@@ -292,16 +293,12 @@ ensure_dhcp() {
   return 1
 }
 
-pin_wan() {
-  [ -n "$PIN_NAME" ] || return 0
-  command -v pve-network-interface-pinning >/dev/null || { warn "pve-network-interface-pinning not found; not pinning"; return 0; }
-  if [ "$APPLY" = 1 ]; then
-    pve-network-interface-pinning generate --interface "$WAN_PORT" --target-name "$PIN_NAME"
-    note "Pinned $WAN_PORT as $PIN_NAME. Reboot, then rerun this script with --wan $PIN_NAME."
-  else
-    note "Would pin $WAN_PORT as $PIN_NAME (pve-network-interface-pinning, effective after a reboot)"
-  fi
-}
+# Proxmox swaps $TARGET.new in at boot (pending GUI edits, or pin-nics.sh's
+# renames): writing $TARGET now would be overwritten, or lose those renames.
+if [ -e "$TARGET.new" ]; then
+  [ "$APPLY" = 1 ] && die "$TARGET.new has changes waiting for a reboot (pin-nics.sh or a Proxmox GUI edit). Reboot first, or drop them with rm $TARGET.new. Nothing was changed."
+  warn "$TARGET.new has changes waiting for a reboot; --apply will refuse until you reboot"
+fi
 
 if [ "$APPLY" = 0 ]; then
   render
@@ -311,7 +308,6 @@ if [ "$APPLY" = 0 ]; then
   echo "${resolv:-# unchanged: DHCP sets it}"
   echo
   check_vm_bridges
-  pin_wan
   [ "$REBOOT" = 0 ] || note "Would reboot after applying (--reboot)"
   exit 0
 fi
@@ -345,7 +341,6 @@ if [ -n "$resolv" ]; then
   note "Wrote $RESOLV: $resolv"
 fi
 check_vm_bridges
-pin_wan
 if [ "$REBOOT" = 1 ]; then
   note "Rebooting (--reboot)"
   reboot
