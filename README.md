@@ -41,6 +41,7 @@ it are the same in both modes.
 | Path | What |
 | --- | --- |
 | [`docs/build.md`](docs/build.md) | Step-by-step build, and troubleshooting |
+| [`docs/examples.md`](docs/examples.md) | A worked example: the commands and files for development and travel mode with `nic0`/`nic1`/`nic2` |
 | [`docs/design.md`](docs/design.md) | Goals, hardware, network layout and guest sizing |
 | [`docs/pfsense.md`](docs/pfsense.md) | Installing pfSense and the settings that keep DNS reliable |
 | [`scripts/pin-nics.sh`](scripts/pin-nics.sh) | Names the ports `nic0` (LAN), `nic1` (WAN) and `nic2` (DMZ), the same on every box (prints the commands unless `--apply`) |

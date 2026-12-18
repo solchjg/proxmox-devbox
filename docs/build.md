@@ -102,6 +102,9 @@ To undo a round before rebooting, rename the `.bak` files back, and delete
 
 ### Development mode
 
+[`examples.md`](examples.md) shows a complete box: the commands for both
+modes with `nic0`, `nic1` and `nic2`, and the files they write.
+
 Do a dry run. It prints the new `/etc/network/interfaces` and changes nothing.
 It uses `nic1` for the WAN and `nic0` for the LAN:
 
@@ -121,7 +124,7 @@ Options:
 
 - `--vmbr2` adds the isolated test bridge, with no port.
 - `--vmbr2-port nic2` puts `vmbr2` on the second USB adapter instead, as a
-  DMZ for test boards or other devices. `--vmbr2-ip 10.100.10.2/24` also gives the host an
+  DMZ for test boards or other devices. `--vmbr2-ip 10.100.100.2/24` also gives the host an
   address there; leave it out so DMZ devices can't reach the host. The DMZ
   can use any unused subnet: keep pfSense's OPT1 and `--vmbr2-ip` in the same
   one.
@@ -199,7 +202,9 @@ if it doesn't. Afterwards the host has no address on the outside network. It
 is at `https://10.100.0.2:8006` from the LAN port, and reaches the internet
 through pfSense.
 
-Test it on your home network and on a phone hotspot. To go back to development
+With a DMZ, keep the same `--vmbr2-port` and `--vmbr2-ip` options as in
+development mode (see [`examples.md`](examples.md#travel-mode)). Test it on
+your home network and on a phone hotspot. To go back to development
 mode, rerun the step 3 command.
 
 ## Troubleshooting

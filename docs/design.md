@@ -39,7 +39,7 @@ Wi-Fi, and an Intel PTT firmware TPM 2.0.
 | --- | --- | --- | --- |
 | `vmbr0` WAN | `nic1`: the USB adapter | none (travel) or one on the outside network (development) | pfSense WAN (DHCP) |
 | `vmbr1` LAN | `nic0`: the onboard port | 10.100.0.2/24, gateway 10.100.0.1 (travel) | pfSense LAN 10.100.0.1, dev VM (DHCP), anything on the onboard port |
-| `vmbr2` (optional) | none (isolated), or `nic2`, a second USB adapter, as a DMZ (`--vmbr2-port nic2`) | none, unless `--vmbr2-ip` | pfSense OPT1 10.100.10.1, test boards or DMZ devices |
+| `vmbr2` (optional) | none (isolated), or `nic2`, a second USB adapter, as a DMZ (`--vmbr2-port nic2`) | none, unless `--vmbr2-ip` | pfSense OPT1 10.100.100.1, test boards or DMZ devices |
 
 `scripts/pin-nics.sh` gives the ports these names, the same on every box, so
 commands, configs and notes carry over from one box to another.
