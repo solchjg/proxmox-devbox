@@ -100,7 +100,7 @@ gets an address from pfSense, and the UI is at `https://10.100.0.1`.
 | --- | --- | --- |
 | WAN (vtnet0) | DHCP | Block private networks and bogons on; no inbound rules |
 | LAN (vtnet1) | 10.100.0.1/24 | DHCP server 10.100.0.100 to .199; the host is static at 10.100.0.2 |
-| OPT1 (vtnet2) | 10.100.10.1/24 | Only if `vmbr2` exists; block access to LAN (and to the host's `--vmbr2-ip`, if set) |
+| OPT1 (vtnet2) | 10.100.10.1/24, or another unused subnet | Only if `vmbr2` exists; the host's `--vmbr2-ip`, if set, goes in the same subnet; block access to LAN (and to the host's `--vmbr2-ip`, if set) |
 
 On a home network the WAN's *Block private networks* rule blocks nothing you
 need: it only blocks inbound traffic.

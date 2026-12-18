@@ -111,7 +111,7 @@ check "pve-dev round 2: nothing else" '[ "$(grep -c "generate --interface" <<<"$
 
 out="$(run named --dmz nic2)"
 check "all named: says so and pins nothing" '[[ "$out" == *"Every port has its name"* && "$out" != *generate* ]]'
-check "all named: points at host-network.sh" '[[ "$out" == *"--wan nic1"*"--vmbr2-port nic2"* ]]'
+check "all named: points at host-network.sh" '[[ "$out" == *"host-network.sh --wan-dhcp --vmbr2-port nic2"* ]]'
 
 out="$(run swap --lan nic1 --wan nic0)"
 check "swap: breaks the cycle with a spare name" '[[ "$out" == *"generate --interface nic1 --target-name nic9"* ]]'

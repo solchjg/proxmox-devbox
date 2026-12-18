@@ -24,6 +24,9 @@ Any mini PC that runs Proxmox VE 9 works if it has:
 - 16 GB RAM at least; 24 GB or more leaves room for a second guest
 - a 256 GB SSD at least
 
+Optional: a second USB adapter for the DMZ (`vmbr2`), and a travel router in
+access point mode for Wi-Fi on the LAN (see [Wi-Fi on the LAN](#wi-fi-on-the-lan)).
+
 ### Reference build
 
 An Intel NUC7i7BNH: Core i7-7567U (2 cores, 4 threads), 24 GB RAM (32 GB max),
@@ -47,6 +50,20 @@ development mode it routes and resolves on the outside network instead, and
 
 pfSense owns `.1` on every bridge. The host never takes a `.1` address, so it
 never clashes with pfSense.
+
+### Wi-Fi on the LAN
+
+For laptops and phones, plug a small travel router set to **access point**
+mode into the onboard port (`nic0`, `vmbr1`). In that mode it bridges its
+Wi-Fi to the cable and runs no DHCP server of its own, so Wi-Fi clients get
+10.100.0.x addresses from pfSense and sit on the same LAN as the dev VMs. On
+GL.iNet routers the uplink in access point mode is the WAN port. Tested with
+a GL.iNet GL-SFT1200 in development mode.
+
+The router's own admin page also gets its address from pfSense; give it a
+static mapping in pfSense's DHCP server so it's easy to find. In travel mode
+this Wi-Fi is also how you reach the Proxmox UI at `https://10.100.0.2:8006`
+without a cable.
 
 ## Storage
 

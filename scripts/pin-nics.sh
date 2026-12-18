@@ -7,8 +7,17 @@
 # It uses Proxmox VE 9's pve-network-interface-pinning, which writes a pin
 # file per port (/usr/local/lib/systemd/network/50-pmx-NAME.link) and the
 # renamed config to /etc/network/interfaces.new; Proxmox swaps that in at the
-# next boot. The tool won't re-pin a port that already has a pin (the installer
-# pins ports too), so this script sets that port's old pin file aside first.
+# next boot. The tool won't re-pin a port that already has a pin, and refuses a
+# name any pin file holds, so this script first sets aside (renames to
+# *.link.DATE.bak, which systemd ignores):
+#   - the port's own old pins: the installer's, and other tools' such as
+#     ProxMenux's /etc/systemd/network/10-proxmenux-NAME.link, which would
+#     otherwise win because pin files are read in filename order;
+#   - a pin that holds the target name but matches no wired port: hardware
+#     that isn't plugged in, or a Wi-Fi card (pins say Type=ether, so they
+#     never rename Wi-Fi).
+# Other pins are left alone. To undo a round before rebooting: rename the .bak
+# files back, and delete the new 50-pmx-*.link files and interfaces.new.
 #
 # The tool refuses a name that a port still has, so a swap (pve-dev had nic0 on
 # a USB adapter and eno1 onboard) takes more than one round: pin, reboot, rerun
@@ -175,7 +184,7 @@ done
 
 if [ "$pending" = 0 ]; then
   note "Every port has its name: $(for i in "${!ports[@]}"; do printf '%s %s  ' "${targets[$i]}" "${roles[$i]}"; done)"
-  echo "Next: bash scripts/host-network.sh --wan nic1 ...${DMZ_PORT:+ --vmbr2-port nic2} (see docs/build.md)"
+  echo "Next: bash scripts/host-network.sh --wan-dhcp${DMZ_PORT:+ --vmbr2-port nic2} (or the --wan-ip options; see docs/build.md)"
   exit 0
 fi
 

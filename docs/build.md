@@ -17,6 +17,9 @@ The examples use a home network of 192.168.1.0/24 with its router at
 - A free address on your home network for the host, preferably reserved on
   your router
 - Optional: a laptop with an Ethernet port, for the LAN port in step 6
+- Optional: a second USB adapter for a DMZ, and a travel router in access
+  point mode for Wi-Fi on the LAN (see
+  [`design.md`](design.md#wi-fi-on-the-lan))
 
 ## 1. Install Proxmox VE
 
@@ -73,14 +76,29 @@ bash scripts/pin-nics.sh --dmz enx66778899aabb
 ```
 
 It prints the `pve-network-interface-pinning` commands for this round, and
-any old pin files it will set aside: the tool won't re-pin a port that the
-installer already pinned, so the script moves that port's pin file to
-`*.link.<date>.bak` first. Run it again with `--apply` and answer `y` to the
+the old pin files it will set aside (renamed to `*.link.<date>.bak`, which
+systemd ignores). Expect some of these:
+
+- **The port's own old pin.** The Proxmox installer pins ports, and so do
+  other tools: ProxMenux writes `/etc/systemd/network/10-proxmenux-NAME.link`,
+  which would win over the new pin because pin files are read in filename
+  order. The pinning tool also refuses to re-pin a port that has a pin.
+- **A pin that holds the new name but matches no wired port here.** Either
+  the hardware isn't plugged in (pins can come along with a moved disk or a
+  restored backup), or it's the Wi-Fi card: pins only rename wired ports, so a
+  pin with the Wi-Fi's MAC does nothing except block its name.
+
+Other pins are left alone. Run it again with `--apply` and answer `y` to the
 tool's question. It shows the renamed config waiting in
 `/etc/network/interfaces.new`, which Proxmox applies at the next boot: check
 the `bridge-ports` lines, then `reboot`. Then run the command it printed. If a
 name was still in use (for example the installer named a USB adapter `nic0`),
 that run does the next round; repeat until it says every port has its name.
+`ip -br link` then shows `nic0`, `nic1` and `nic2`.
+
+To undo a round before rebooting, rename the `.bak` files back, and delete
+`/etc/network/interfaces.new` and the new `50-pmx-*.link` files in
+`/usr/local/lib/systemd/network/`.
 
 ### Development mode
 
@@ -104,7 +122,9 @@ Options:
 - `--vmbr2` adds the isolated test bridge, with no port.
 - `--vmbr2-port nic2` puts `vmbr2` on the second USB adapter instead, as a
   DMZ for test boards or other devices. `--vmbr2-ip 10.100.10.2/24` also gives the host an
-  address there; leave it out so DMZ devices can't reach the host.
+  address there; leave it out so DMZ devices can't reach the host. The DMZ
+  can use any unused subnet: keep pfSense's OPT1 and `--vmbr2-ip` in the same
+  one.
 - `--wan-dhcp` takes a DHCP address instead. It replaces `--wan-ip`,
   `--wan-gateway` and `--dns`:
 
