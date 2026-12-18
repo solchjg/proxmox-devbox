@@ -86,12 +86,13 @@ pins() {
   done
   return 0
 }
-# The live port with this MAC, if any.
+# The wired port with this MAC, if any. Pins say Type=ether, so a pin with a
+# Wi-Fi card's MAC never applies: it counts as matching nothing.
 port_with_mac() {
-  local d
-  for d in "$NET_SYS"/*; do
-    [ -e "$d/device" ] && [ "$(tr 'A-F' 'a-f' < "$d/address" 2>/dev/null)" = "$1" ] && { echo "${d##*/}"; return 0; }
-  done
+  local name kind
+  while read -r name kind; do
+    [ "$(mac_of "$name")" = "$1" ] && { echo "$name"; return 0; }
+  done < <(wired_ports)
   return 0
 }
 ports_list() { wired_ports | awk '{printf "%s%s (%s)", (NR > 1 ? ", " : ""), $1, $2}'; }
@@ -213,7 +214,7 @@ for pair in "${round[@]}"; do
     if [ "$(sed -n 's/^MACAddress=//p' "$f" | head -1 | tr 'A-F' 'a-f')" = "$(mac_of "$p")" ]; then
       echo "   set aside $p's old pin: $f"
     else
-      echo "   set aside a pin for hardware that is not present, which holds $t: $f"
+      echo "   set aside a pin that matches no wired port here (hardware not present, or Wi-Fi, which pins never rename) and holds $t: $f"
     fi
   done <<<"$aside"
 done

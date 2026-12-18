@@ -49,6 +49,11 @@ mk_net "$stubs/unbooted" lo:virtual eno1:onboard nic0:usb@$ugreen nic1:usb@$cabl
 mk_pin unbooted 50-pmx-nic2.link "$ugreen" nic2
 # Done: all three names in place.
 mk_net "$stubs/named" lo:virtual nic0:onboard nic1:usb nic2:usb
+# The second box later: DMZ already nic2, and a pin naming its Wi-Fi nic1.
+wifi=18:56:80:20:8f:05
+mk_net "$stubs/second2" lo:virtual nic0:onboard enx70886b8181f2:usb nic2:usb wlp58s0:wifi@$wifi
+mk_pin second2 50-pmx-nic1.link "$wifi" nic1
+mk_pin second2 50-pmx-nic2.link "$(mac_for nic2)" nic2
 # A swap: onboard is nic1, USB is nic0.
 mk_net "$stubs/swap" nic1:onboard nic0:usb
 # A fresh install with one adapter.
@@ -85,13 +90,18 @@ check "second box: pins DMZ to nic2" '[[ "$out" == *"generate --interface enx9c6
 check "second box: next command uses the new names" '[[ "$out" == *"--lan nic0 --wan nic1 --dmz nic2"* ]]'
 check "second box: two USB adapters and no --dmz need --wan" '[[ "$(run second 2>&1 || true)" == *"give it with --wan"* ]]'
 
+out="$(run second2 --dmz nic2)"
+check "Wi-Fi pin: not taken as waiting for a reboot" '[[ "$out" != *"waiting for a reboot"* ]]'
+check "Wi-Fi pin holding nic1 is set aside" '[[ "$out" == *"or Wi-Fi, which pins never rename) and holds nic1: $stubs/second2/pins/50-pmx-nic1.link"* ]]'
+check "Wi-Fi pin: WAN goes to nic1, DMZ left alone" '[[ "$out" == *"generate --interface enx70886b8181f2 --target-name nic1"* && "$out" != *"--interface nic2"* && "$out" != *50-pmx-nic2.link* ]]'
+
 out="$(run pvedev --dmz nic0)"
 check "pve-dev round 1: WAN nic1 already named" '[[ "$out" == *"WAN port: nic1"* && "$out" != *"--interface nic1 "* ]]'
 check "pve-dev round 1: UGREEN moves to nic2" '[[ "$out" == *"generate --interface nic0 --target-name nic2"* ]]'
 check "pve-dev round 1: eno1 waits for nic0" '[[ "$out" != *"--interface eno1"* ]]'
 check "pve-dev round 1: next is --lan eno1 --wan nic1 --dmz nic2" '[[ "$out" == *"--lan eno1 --wan nic1 --dmz nic2"* ]]'
 check "pve-dev round 1: sets aside the UGREEN's installer pin" '[[ "$out" == *"set aside nic0'"'"'s old pin: $stubs/pvedev/pins/50-pve-nic0.link"* ]]'
-check "pve-dev round 1: sets aside the absent hardware's nic2 pin" '[[ "$out" == *"not present, which holds nic2: $stubs/pvedev/pins/50-pve-nic2.link"* ]]'
+check "pve-dev round 1: sets aside the absent hardware's nic2 pin" '[[ "$out" == *"and holds nic2: $stubs/pvedev/pins/50-pve-nic2.link"* ]]'
 check "pve-dev round 1: leaves other pins alone" '[[ "$out" != *50-pve-nic1.link* && "$out" != *50-pve-nic3.link* ]]'
 check "unbooted round: dry run warns" '[[ "$(run unbooted --lan eno1 --wan nic1 --dmz nic0)" == *"waiting for a reboot: nic0->nic2"* ]]'
 check "unbooted round: --apply refuses" 'e="$(PATH="$stubs:$PATH" run unbooted --lan eno1 --wan nic1 --dmz nic0 --apply 2>&1)"; [ $? = 2 ] && [[ "$e" == *"Reboot first"* ]]'
