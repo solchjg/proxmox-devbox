@@ -156,14 +156,15 @@ qm agent VMID ping && echo agent ok
 
 ## 5. Kubuntu dev VM
 
-[`lubuntu-proxmox-vm-install`](https://github.com/solchjg/lubuntu-proxmox-vm-install)
+[`ubuntu-proxmox-vm-install`](https://github.com/solchjg/ubuntu-proxmox-vm-install)
 builds the VM. Run it on the host:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/solchjg/lubuntu-proxmox-vm-install/main/lubuntu-vm.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/solchjg/ubuntu-proxmox-vm-install/main/ubuntu-vm.sh)"
 ```
 
-Pick **Kubuntu**, then **advanced**, and set: bridge `vmbr1`, CPU type `host`,
+Pick **Kubuntu** (or **Ubuntu** or **Lubuntu**: the same steps work for all
+three), then **advanced**, and set: bridge `vmbr1`, CPU type `host`,
 4 cores, 16 GB RAM and a 200 GB disk (or what fits your hardware). The VM gets
 its address from pfSense. Make it start after pfSense:
 
@@ -179,7 +180,10 @@ git clone https://github.com/solchjg/claude-code-install-scripts.git
 sudo bash claude-code-install-scripts/Claude_Code_Lubuntu_Deployer.sh
 ```
 
-It's written for Lubuntu and runs on Kubuntu 26.04 with one warning.
+It's written for Lubuntu and also runs on Kubuntu and Ubuntu 26.04, with a
+warning that the desktop isn't LXQt. Remote desktop (RDP, port 3389) is xrdp on
+Lubuntu and Kubuntu, and GNOME Remote Desktop on Ubuntu, where you log in twice:
+once as the RDP user, then at the Ubuntu login screen.
 
 To give the VM a USB dev board, find it with `lsusb` on the host and pass it
 through:
